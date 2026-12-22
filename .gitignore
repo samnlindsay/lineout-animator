@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+output/*.gif
+.pytest_cache/
+.venv/
+*.egg-info/

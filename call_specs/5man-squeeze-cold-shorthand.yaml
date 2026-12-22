@@ -1,0 +1,24 @@
+formation: 5-man-squeeze
+play: cold
+trigger: J2
+shorthand: true
+
+roles: [hooker, L1, J1, J2, J3, L2, R]
+
+sequence:
+  - parallel:
+      - {action: move, actor: L1, to: "1.front_lifter"}
+      - {action: move, actor: J1, to: "1.jumper", turn_while_moving: true}
+      - {action: move, actor: J2, to: "1.back_lifter", after_movement: J1}
+
+  - parallel:
+      - {action: lift_and_jump, jumper: J1, lifters: [L1, J2], target: "1"}
+      - {action: throw, from: hooker, to: J1, arrive_at: jump_peak}
+
+  - parallel:
+      - action: cold_maul
+        carrier: J1
+        receiver: J3
+        rear: hooker
+        support_start: movement
+        support_routes: {hooker: attack_side}

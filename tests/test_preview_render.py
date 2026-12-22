@@ -1,0 +1,230 @@
+import math
+from pathlib import Path
+
+import pytest
+from PIL import Image, ImageChops, ImageColor
+
+from preview import formation_label
+from src import config, interpolate, render
+from src.call_spec import load_call_spec
+from src.models import Team
+from src.preview_render import _ball_sprite, _font, _speech_sprite, render_preview
+from src.spec_choreography import build_call_timeline
+
+
+SPEC_PATH = Path(__file__).resolve().parents[1] / "call_specs" / "5man-split-2-cold.yaml"
+HOT_PATH = SPEC_PATH.with_name("5man-split-2-hot.yaml")
+FLYBY_PATH = SPEC_PATH.with_name("5man-split-2-flyby.yaml")
+SPLIT_3_HOT_PATH = SPEC_PATH.with_name("5man-split-3-hot.yaml")
+SPLIT_3_FLYBY_PATH = SPEC_PATH.with_name("5man-split-3-flyby.yaml")
+
+
+def test_attacking_jumpers_share_blue_protrusions_and_keep_red_bodies():
+    jumper = render.player_surface(Team.ATTACK_JUMPER, 90, 1)
+    lifter = render.player_surface(Team.ATTACK_LIFTER, 90, 1)
+    defence = render.player_surface(Team.DEFENCE, 90, 1)
+    center = render._svg_to_surface_point((0, 0))
+    assert tuple(jumper.get_at(center))[:3] == ImageColor.getrgb(config.TEAM_COLORS[Team.ATTACK_JUMPER.value])
+    for point in ((0, -12), (-11, 0), (11, 0)):
+        pixel = render._svg_to_surface_point(point)
+        assert jumper.get_at(pixel) == lifter.get_at(pixel)
+        assert defence.get_at(pixel) != jumper.get_at(pixel)
+
+
+def test_preview_is_animated_and_includes_final_frame(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "PREVIEW_WIDTH_PX", 480)
+    monkeypatch.setattr(config, "PREVIEW_FPS", 4)
+    monkeypatch.setattr(config, "PREVIEW_LINE_DASH_M", 0.8)
+    monkeypatch.setattr(config, "PREVIEW_LINE_GAP_M", 0.8)
+    timeline = build_call_timeline(load_call_spec(SPEC_PATH))
+    path = render_preview(timeline, tmp_path / "preview.gif", {"formation": "Split", "call": "2", "play": "Cold"})
+
+    with Image.open(path) as gif:
+        assert gif.format == "GIF"
+        assert gif.n_frames > 2
+        scale = (config.PREVIEW_WIDTH_PX - 2 * config.PREVIEW_MARGIN_PX) / (
+            config.PREVIEW_PITCH_X_MAX - config.PREVIEW_PITCH_X_MIN
+        )
+        assert gif.height == config.PREVIEW_HEADER_PX + round(
+            (config.PREVIEW_PITCH_Y_MAX - config.PREVIEW_PITCH_Y_MIN) * scale
+        )
+        gif.seek(0)
+        first = gif.convert("RGB")
+        assert first.getpixel((0, 0)) == ImageColor.getrgb(config.BANNER_BG_COLOR)
+        assert first.getpixel((300, config.PREVIEW_HEADER_PX + 10)) == ImageColor.getrgb(config.PITCH_COLOR)
+        ball_x = round(config.PREVIEW_MARGIN_PX + (config.SPEC_BALL_PICKUP_X - config.PREVIEW_PITCH_X_MIN) * scale)
+        ball_y = round(config.PREVIEW_HEADER_PX + (
+            config.PREVIEW_PITCH_Y_MAX - config.HOOKER_THROW_POS[1] - config.SPEC_BALL_PICKUP_Y_OFFSET
+        ) * scale)
+        assert first.getpixel((ball_x, ball_y)) == (255, 255, 255)
+        for line in (5, 15):
+            line_x = round(config.PREVIEW_MARGIN_PX + (line - config.PREVIEW_PITCH_X_MIN) * scale)
+            for offset, expected in ((0.3, (255, 255, 255)), (1.1, ImageColor.getrgb(config.PITCH_COLOR)),
+                                     (1.7, (255, 255, 255))):
+                y = round(config.PREVIEW_HEADER_PX + offset * scale)
+                assert first.getpixel((line_x, y)) == expected
+        gif.seek(gif.n_frames - 1)
+        last = gif.convert("RGB")
+        assert ImageChops.difference(first, last).getbbox() is not None
+        assert gif.info["duration"] >= config.PREVIEW_END_HOLD_S * 1000
+
+
+def test_hot_preview_ends_on_ball_exit_with_players_still_running(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "PREVIEW_WIDTH_PX", 480)
+    timeline = build_call_timeline(load_call_spec(HOT_PATH))
+    path = render_preview(timeline, tmp_path / "hot.gif", {"formation": "Split", "call": "2", "play": "Hot"})
+    with Image.open(path) as gif:
+        durations = []
+        for i in range(gif.n_frames):
+            gif.seek(i)
+            durations.append(gif.info["duration"])
+        assert durations[-1] == round(1000 / config.PREVIEW_FPS)
+    end = sum(durations[:-1]) / 1000
+    scale = (config.PREVIEW_WIDTH_PX - 2 * config.PREVIEW_MARGIN_PX) / (
+        config.PREVIEW_PITCH_X_MAX - config.PREVIEW_PITCH_X_MIN
+    )
+
+    def ball_left_edge(time):
+        pos, _ = interpolate.sample(timeline["ball"], time)
+        sprite = _ball_sprite(config.PREVIEW_BALL_RADIUS_M * scale, pos.facing_deg)
+        center = config.PREVIEW_MARGIN_PX + (pos.x - config.PREVIEW_PITCH_X_MIN) * scale
+        bounds = sprite.getbbox()
+        assert bounds is not None
+        return round(center - sprite.width / 2) + bounds[0]
+
+    assert ball_left_edge(end - 1 / config.PREVIEW_FPS) < config.PREVIEW_WIDTH_PX
+    assert ball_left_edge(end) >= config.PREVIEW_WIDTH_PX
+    for role in ("9", "J2", "L1", "hooker"):
+        frames = timeline["players"][role]
+        for i in range(10):
+            t = end - 0.5 + i * 0.05
+            before, _ = interpolate.sample(frames, t)
+            after, _ = interpolate.sample(frames, t + 0.05)
+            assert math.dist(before.as_tuple(), after.as_tuple()) > 0.01
+
+
+def test_flyby_preview_ends_at_15m_without_a_hold(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "PREVIEW_WIDTH_PX", 480)
+    monkeypatch.setattr(config, "PREVIEW_FPS", 4)
+    timeline = build_call_timeline(load_call_spec(FLYBY_PATH))
+    path = render_preview(timeline, tmp_path / "flyby.gif", {"formation": "Split", "call": "2", "play": "Flyby"})
+    with Image.open(path) as gif:
+        durations = []
+        for i in range(gif.n_frames):
+            gif.seek(i)
+            durations.append(gif.info["duration"])
+        last = gif.convert("RGB")
+    assert durations[-1] == round(1000 / config.PREVIEW_FPS)
+    assert sum(durations[:-1]) / 1000 == pytest.approx(timeline["duration"], abs=1 / config.PREVIEW_FPS)
+    hooker, _ = interpolate.sample(timeline["players"]["hooker"], timeline["duration"])
+    pitch_x_max = max(config.PREVIEW_PITCH_X_MAX, hooker.x + 2 * config.PREVIEW_PLAYER_RADIUS_M)
+    scale = (config.PREVIEW_WIDTH_PX - 2 * config.PREVIEW_MARGIN_PX) / (pitch_x_max - config.PREVIEW_PITCH_X_MIN)
+    x = round(config.PREVIEW_MARGIN_PX + (hooker.x - config.PREVIEW_PITCH_X_MIN) * scale)
+    y = round(config.PREVIEW_HEADER_PX + (config.PREVIEW_PITCH_Y_MAX - hooker.y) * scale)
+    radius = config.PREVIEW_PLAYER_RADIUS_M * scale
+    sprite = render.player_surface(
+        Team.ATTACK_LIFTER, hooker.facing_deg,
+        radius / (config.PLAYER_ICON_BODY_RADIUS_UNITS * config.PLAYER_ICON_SVG_SCALE),
+    )
+    assert round(x - sprite.get_width() / 2) + sprite.get_width() <= last.width
+    color = ImageColor.getrgb(config.TEAM_COLORS[Team.ATTACK_LIFTER.value])
+    pixels = last.crop((x - round(radius), y - round(radius), x + round(radius), y + round(radius))).getcolors()
+    assert pixels is not None and any(pixel == color for _, pixel in pixels)
+
+
+def test_split_3_flyby_uses_the_same_pitch_scale_as_hot(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "PREVIEW_WIDTH_PX", 480)
+    monkeypatch.setattr(config, "PREVIEW_FPS", 4)
+    sizes = []
+    pitch_lines = []
+    for path in (SPLIT_3_HOT_PATH, SPLIT_3_FLYBY_PATH):
+        timeline = build_call_timeline(load_call_spec(path))
+        preview = render_preview(timeline, tmp_path / f"{path.stem}.gif",
+                                 {"formation": "Split", "call": "3", "play": path.stem.rsplit("-", 1)[-1]})
+        with Image.open(preview) as gif:
+            sizes.append(gif.size)
+            frame = gif.convert("RGB")
+            pitch_lines.append([x for x in range(gif.width)
+                                if frame.getpixel((x, config.PREVIEW_HEADER_PX + 1)) == (255, 255, 255)])
+            if path == SPLIT_3_FLYBY_PATH:
+                gif.seek(gif.n_frames - 1)
+                last = gif.convert("RGB")
+                lead, _ = interpolate.sample(timeline["players"]["J1"], timeline["duration"])
+                scale = ((config.PREVIEW_WIDTH_PX - 2 * config.PREVIEW_MARGIN_PX)
+                         / (config.PREVIEW_PITCH_X_MAX - config.PREVIEW_PITCH_X_MIN))
+                x = round(config.PREVIEW_MARGIN_PX + (lead.x - config.PREVIEW_PITCH_X_MIN) * scale)
+                y = round(config.PREVIEW_HEADER_PX + (config.PREVIEW_PITCH_Y_MAX - lead.y) * scale)
+                radius = config.PREVIEW_PLAYER_RADIUS_M * scale
+                sprite = render.player_surface(
+                    Team.ATTACK_JUMPER, lead.facing_deg,
+                    radius / (config.PLAYER_ICON_BODY_RADIUS_UNITS * config.PLAYER_ICON_SVG_SCALE),
+                )
+                assert round(x - sprite.get_width() / 2) + sprite.get_width() <= last.width
+                color = ImageColor.getrgb(config.TEAM_COLORS[Team.ATTACK_JUMPER.value])
+                pixels = last.crop((x - round(radius), y - round(radius),
+                                    x + round(radius), y + round(radius))).getcolors()
+                assert pixels is not None and any(pixel == color for _, pixel in pixels)
+    assert sizes[0] == sizes[1]
+    assert len(pitch_lines[0]) >= 9
+    assert pitch_lines[0] == pitch_lines[1]
+
+
+def test_formation_heading_keeps_man_hyphenated():
+    assert formation_label("5-man-split") == "5-man Split"
+
+
+def test_defenders_start_opposite_the_attack_and_remain_stationary():
+    timeline = build_call_timeline(load_call_spec(SPEC_PATH), defence="stationary")
+    positions = []
+    for role in ("D1", "D2", "D3", "D4", "D5"):
+        frames = timeline["players"][role]
+        assert len(frames) == 1
+        assert frames[0].pos.y - config.ATTACK_LINE_Y == 1.4
+        positions.append(frames[0].pos)
+    assert [pos.x for pos in positions] == [5.25, 7.625, 10.0, 12.375, 14.75]
+    assert [pos.facing_deg for pos in positions] == [0, 270, 270, 270, 180]
+
+
+def test_defensive_hooker_and_scrum_half_are_visible_in_preview(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "PREVIEW_WIDTH_PX", 480)
+    monkeypatch.setattr(config, "PREVIEW_FPS", 3)
+    timeline = build_call_timeline(load_call_spec(SPEC_PATH))
+    path = render_preview(timeline, tmp_path / "backs.gif", {"formation": "Split", "call": "2", "play": "Cold"})
+    with Image.open(path) as gif:
+        image = gif.convert("RGB")
+        scale = (config.PREVIEW_WIDTH_PX - 2 * config.PREVIEW_MARGIN_PX) / (
+            config.PREVIEW_PITCH_X_MAX - config.PREVIEW_PITCH_X_MIN
+        )
+        for role in ("D_hooker", "D_scrum_half"):
+            pos = timeline["roster"][role].pos
+            x = round(config.PREVIEW_MARGIN_PX + (pos.x - config.PREVIEW_PITCH_X_MIN) * scale)
+            y = round(config.PREVIEW_HEADER_PX + (config.PREVIEW_PITCH_Y_MAX - pos.y) * scale)
+            assert image.getpixel((x, y)) == ImageColor.getrgb(config.TEAM_COLORS[Team.DEFENCE.value])
+
+
+def test_ball_sprite_is_tilted_anticlockwise():
+    sprite = _ball_sprite(40, 30)
+    pixels = [
+        (x, y) for y in range(sprite.height) for x in range(sprite.width)
+        if sprite.getpixel((x, y))[0:3] == (255, 255, 255) and sprite.getpixel((x, y))[3] == 255
+    ]
+    mean_x = sum(x for x, _ in pixels) / len(pixels)
+    mean_y = sum(y for _, y in pixels) / len(pixels)
+    xx = sum((x - mean_x) ** 2 for x, _ in pixels)
+    yy = sum((y - mean_y) ** 2 for _, y in pixels)
+    xy = sum((x - mean_x) * (y - mean_y) for x, y in pixels)
+    angle = -math.degrees(math.atan2(2 * xy, xx - yy)) / 2
+    assert abs(angle - 30) < 2
+
+
+def test_speech_bubble_has_padding_on_all_sides():
+    sprite = _speech_sprite("Split Cold", _font(config.PREVIEW_PLAYER_LABEL_FONT_SIZE, True))
+    text_pixels = [
+        (x, y) for y in range(sprite.height) for x in range(sprite.width)
+        if sprite.getpixel((x, y))[:3] == (23, 56, 44) and sprite.getpixel((x, y))[3] == 255
+    ]
+    assert text_pixels
+    assert min(x for x, _ in text_pixels) >= config.PREVIEW_SPEECH_PADDING_X - 1
+    assert sprite.width - 1 - max(x for x, _ in text_pixels) >= config.PREVIEW_SPEECH_PADDING_X - 1
+    assert min(y for _, y in text_pixels) >= config.PREVIEW_SPEECH_PADDING_Y - 1
+    assert sprite.height - 1 - max(y for _, y in text_pixels) >= config.PREVIEW_SPEECH_PADDING_Y - 1

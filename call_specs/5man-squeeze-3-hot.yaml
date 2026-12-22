@@ -1,0 +1,23 @@
+formation: 5-man-squeeze
+call: "3"
+play: hot
+trigger: J2
+trigger_walk_fraction: 0.3
+huddle_call: 5-man Squeeze 3 Hot
+formation_facings: {J1: 90}
+
+roles: [hooker, L1, J1, J2, J3, L2, "9"]
+
+sequence:
+  - parallel:
+      - {action: move, actor: J2, to: "1.jumper", via: line_bypass, speed: 3, turn_while_moving: true, smooth_turn: true, constant_speed: true, overlap_next: true}
+      - {action: move, actor: J3, to: "3.jumper", after_movement: J2, start_delay: 1.2, speed: 2.4, backwards: true, turn_while_moving: true}
+      - {action: move, actor: J1, to: "3.front_lifter", after_movement: J2, start_delay: 1.2, turn_while_moving: true}
+      - {action: move, actor: L2, to: "3.back_lifter", after_movement: J2, start_delay: 1.2, backwards: true, turn_while_moving: true}
+
+  - parallel:
+      - {action: lift_and_jump, jumper: J3, lifters: [J1, L2], target: "3"}
+      - {action: throw, from: hooker, to: J3, arrive_at: jump_peak, after_players: [J2]}
+
+  - parallel:
+      - {action: hot_pass, carrier: J3, receiver: "9", followers: [J2, L1], hooker: hooker}

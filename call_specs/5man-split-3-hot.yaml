@@ -1,0 +1,22 @@
+formation: 5-man-split
+call: "3"
+play: hot
+trigger: J2
+huddle_call: 5-man Split 3 Hot
+formation_offsets: {J2: 0.75, L2: 0.1}
+
+roles: [hooker, L1, J1, J2, J3, L2, "9"]
+
+sequence:
+  - cue: {speaker: J2, text: Set}
+    parallel:
+      - {action: move, actor: J2, to: "3.front_lifter", turn_while_moving: true, constant_speed: true, overlap_next: true}
+      - {action: move, actor: J3, to: "3.jumper"}
+      - {action: move, actor: L2, to: "3.back_lifter"}
+
+  - parallel:
+      - {action: lift_and_jump, jumper: J3, lifters: [J2, L2], target: "3"}
+      - {action: throw, from: hooker, to: J3, arrive_at: jump_peak}
+
+  - parallel:
+      - {action: hot_pass, carrier: J3, receiver: "9", followers: [J1, L1], hooker: hooker}

@@ -1,0 +1,39 @@
+formation: 7-man-squeeze
+call: "12"
+play: flyby
+trigger: J2
+huddle_call: 7-man Squeeze 12 Flyby
+
+roles: [hooker, "9", L1, J1, J2, J3, L2, F, R]
+
+sequence:
+  - parallel:
+      - {action: move, actor: J1, to: "1.jumper", turn_while_moving: true}
+      - {action: move, actor: J2, to: "1.back_lifter", after_movement: J1}
+      - {action: move, actor: J3, to: "2.jumper", after_movement: J2, speed: 0.4}
+      - {action: move, actor: L2, to: "2.back_lifter", after_movement: J3}
+      - {action: move, actor: F, to: "2.trailing_lifter", after_movement: L2, speed: 1.3, turn_while_moving: true, overlap_next: true}
+
+  - parallel:
+      - {action: dummy_jump, jumper: J1, lifter: J2, target: "1", overlap_next: true}
+
+  - parallel:
+      - {action: move, actor: L1, to: "2.front_lifter", speed: 1.3, turn_while_moving: true}
+      - {action: move, actor: J1, to: "1.jumper", after_movement: L1, turn_while_moving: true}
+      - {action: move, actor: J2, to: "1.back_lifter", after_movement: L1, avoid: [J1], turn_while_moving: true}
+
+  - parallel:
+      - {action: lift_and_jump, jumper: J3, lifters: [L1, L2], target: "2"}
+      - {action: throw, from: hooker, to: J3, arrive_at: jump_peak, after_players: [J1, J2]}
+
+  - parallel:
+      - action: cold_maul
+        carrier: J3
+        receiver: J2
+        support: [R]
+        support_start: throw_release
+        support_turn_while_moving: true
+        support_targets: {R: "2.maul_right"}
+
+  - parallel:
+      - {action: flyby_pod, receiver: J2, lead: J1, link: F, cleaner: hooker, pull: "9"}

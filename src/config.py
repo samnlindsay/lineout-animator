@@ -1,0 +1,380 @@
+"""
+Global constants for the lineout animator.
+
+Keep ALL "magic numbers" here (spacing, timing defaults, colors, sizes) so that
+visual tuning never requires touching choreography or rendering logic.
+
+Coordinate system (see AGENTS.md "Coordinate system" section for full detail):
+    X axis: distance from the touchline, in metres. 0 = touchline.
+            The 5m and 15m markers are vertical reference lines at X=5, X=15.
+    Y axis: position along the touchline (depth), small arbitrary band used
+            to separate the hooker / lineout row / defence row / loose options
+            visually. ATTACK_LINE_Y is the attacking lineout row.
+"""
+
+# ---------------------------------------------------------------- pitch ----
+PITCH_X_MAX = 17.0
+
+TOUCHLINE_X = 0.0
+FIVE_M_LINE = 5.0
+FIFTEEN_M_LINE = 15.0
+
+# Core lineout channels (Y axis).
+ATTACK_LINE_Y = -0.7
+DEFENCE_LINE_OFFSET_Y = 1.4
+DEFENCE_LINE_Y = ATTACK_LINE_Y + DEFENCE_LINE_OFFSET_Y
+
+# Approach-route offsets from the attack line.
+ATTACK_SIDE_ROUTE_DISTANCE_M = 0.85
+WIDE_ATTACK_SIDE_ROUTE_DISTANCE_M = 1.5
+WIDE_ATTACK_SIDE_OVERSHOOT_M = 0.0
+MAUL_WRAP_DEPTH_M = 1.5
+MAUL_WRAP_INFIELD_M = 2.0
+
+# Relative coordinate anchor map (metres):
+# - Absolute anchor: HOOKER_THROW_POS (touchline throw point)
+# - Most setup positions are offsets from HOOKER_THROW_POS
+# - DEFENCE_LINE_Y is derived from ATTACK_LINE_Y + DEFENCE_LINE_OFFSET_Y
+# -------------------------------------------------------------- players ----
+
+JUMP_SCALE = 1.5
+DUMMY_JUMP_SCALE = 1.25
+DUMMY_JUMP_OFFSET_Y = -1.0
+DUMMY_JUMP_RISE_S = 0.3
+DUMMY_JUMP_FALL_S = 0.3
+SPEC_MOVING_DUMMY_PEAK_FRACTION = 0.75
+
+TEAM_COLORS = {
+    "ATTACK_JUMPER": "#dd2222",
+    "ATTACK_LIFTER": "#2222dd",
+    "DEFENCE": "#000000",
+}
+
+
+# --------------------------------------------------------------- motion ----
+FPS = 20
+PLAYER_MAX_SPEED_MPS = 3.0
+FRONT_ROW_MAX_SPEED_MPS = 4.0
+LOOSE_FORWARD_MAX_SPEED_MPS = 5.0
+SCRUM_HALF_MAX_SPEED_MPS = 6.0
+PLAYER_ACCELERATION_MPS2 = 4.0
+PLAYER_BACKWARDS_SPEED_FRACTION = 0.6
+BALL_MAX_SPEED_MPS = 10.0
+BALL_MIN_SPEED_MPS = 5.0
+SPEC_THROW_SPEED_MPS = 6.0
+TURN_STEP_DEFAULT_DURATION_S = 0.35
+BALL_PRESENT_DURATION_S = 1.0
+SPEC_SHOULDER_TRANSFER_S = 0.75
+SPEC_JUMP_RISE_S = 1.0
+SPEC_JUMP_DESCENT_S = 0.8
+SPEC_COLD_FLYBY_JUMP_HOLD_S = 0.35
+SPEC_MAUL_LIFTER_TURN_DEG = 75.0
+SPEC_BALL_THROW_OFFSET_M = 0.45
+SPEC_BALL_PRESENT_OFFSET_M = 0.45
+SPEC_BALL_PICKUP_X = -0.65
+SPEC_BALL_PICKUP_Y_OFFSET = 0.2
+SPEC_BALL_PICKUP_FACING_DEG = 30.0
+SPEC_TRIGGER_WALK_DELAY_S = 0.5
+SPEC_DEFENCE_REACTION_DELAY_S = 0.25
+SPEC_SPREAD_LIFT_DELAY_S = 0.2
+SPEC_DEFENCE_OBSERVATION_DISTANCE_M = 0.05
+SPEC_DEFENCE_OBSERVATION_SCALE = 0.03
+SPEC_DEFENCE_OBSERVATION_STEP_S = 0.01
+SPEC_HINGE_PREPARE_DISTANCE_M = 0.4
+SPEC_HINGE_PREPARE_DURATION_S = 0.5
+SPEC_DEFENCE_BACK_DEPTH_M = 2.0
+SPEC_DEFENCE_NINE_INSET_M = 0.5
+SPEC_HUDDLE_CALL_DELAY_S = 0.5
+SPEC_HUDDLE_CALL_BUBBLE_S = 2.0
+SPEC_CALL_BUBBLE_S = 2.0
+MAUL_RECEIVER_DISTANCE_M = 0.8
+
+
+# ----------------------------------------------------------- formations ----
+LINE_SLOTS = {
+    "4man": ["L1", "J1", "J2", "L2"],
+    "5man": ["L1", "J1", "J2", "J3", "L2"],
+    "5plus1": ["L1", "J1", "J2", "J3", "L2"],
+    "7man": ["L1", "J1", "L2", "J2", "L3", "J3", "L4"],
+}
+
+# Formation geometry.
+LINE_BOOKEND_INSET = 0.25
+FORMATION_GROUP_INTRA_SPACING = 0.75
+FORMATION_GROUP_MIN_INTER_GAP = 0.5
+FORMATION_POD_SPACING = 0.8
+
+# Caller standby offset from the line.
+CALLER_STANDBY_OFFSET_Y = -1.0
+
+# Pod geometry (metres): approach spacing before lift, tighter spacing at lift.
+SPEC_POD_PRE_JUMP_HALF_SPACING = 0.85
+SPEC_POD_LIFT_HALF_SPACING = 0.68
+SPEC_FORMATION_PAUSE_S = 1.0
+SPEC_TRIGGER_START_X = {"5-man-split": 8.0, "5-man-squeeze": 10.0, "7-man-squeeze": 10.0}
+SPEC_STRAIGHT_TRIGGER_WALK_INS = {("5-man-squeeze", "J2"), ("7-man-squeeze", "J2")}
+SPEC_7MAN_SQUEEZE_FRONT_X = 6.15
+SPEC_7MAN_SQUEEZE_BACK_X = 14.0
+SPEC_7MAN_FRONT_JUMP_X = 7.0
+SPEC_7MAN_NINE_ASSEMBLY_CONTROL_OFFSETS = ((-3.0, -2.0), (-0.25, -3.3))
+SPEC_7MAN_NINE_ASSEMBLY_SPEED_MPS = 4.5
+SPEC_7MAN_NINE_ARRIVAL_TURN_S = 0.8
+SPEC_TRIGGER_WALK_ALIGN_FRACTION = 0.25
+SPEC_TRIGGER_WALK_TURN_FRACTION = 0.7
+SPEC_TRIGGER_WALK_TANGENT_M = 0.4
+SPEC_MOVING_TURN_DURATION_S = 0.4
+SPEC_JUMPER_STANDBY_CENTER_X = 10.0
+SPEC_JUMPER_STANDBY_SPACING_M = 2.5
+SPEC_JUMPER_STANDBY_FACING_DEG = 120.0
+SPEC_HUDDLE_RADIUS_M = 1.1
+SPEC_HUDDLE_SCATTER_RADIUS_M = 1.9
+SPEC_HUDDLE_DISTANCE_M = 5.0
+SPEC_HUDDLE_ANGLES_DEG = {"hooker": 210, "L1": 160, "J1": 110, "J2": 70, "J3": 20, "L2": 330, "R": 275}
+SPEC_7MAN_HUDDLE_ANGLES_DEG = {
+    "hooker": 225, "L1": 180, "J1": 135, "J2": 90,
+    "J3": 45, "L2": 0, "F": 315, "R": 270,
+}
+SPEC_SCATTER_CENTER_X = 10.0
+SPEC_SCATTER_DISTANCE_M = 5.0
+SPEC_SCATTER_OFFSETS = {
+    "hooker": (-3.0, -0.6), "L1": (-3.8, 1.0), "J1": (-2.2, -1.0),
+    "J2": (-0.2, 0.3), "J3": (2.0, -0.4), "L2": (3.2, 1.3), "R": (0.4, -1.8),
+}
+SPEC_SCATTER_FACING_DEG = 90.0
+SPEC_HUDDLE_GATHER_SPEED_MPS = 3.0
+SPEC_JUMPER_ASSEMBLY_SPEED_MPS = 2.0
+SPEC_SPLIT_RECEIVER_ASSEMBLY_SPEED_MPS = 2.0
+SPEC_SPLIT_RECEIVER_WALK_IN_SPEED_MPS = 1.6
+SPEC_SPLIT_RECEIVER_FORMATION_X = 7.5
+SPEC_LINE_EXIT_DEPTH_M = 2.0
+SPEC_GROUNDED_FEINT_STEP_M = 0.12
+SPEC_GROUNDED_FEINT_DURATION_S = 0.25
+SPEC_HOOKER_ASSEMBLY_SPEED_MPS = 3.0
+SPEC_HUDDLE_ASSEMBLY_DELAYS_S = {}
+SPEC_SPLIT_SHORTHAND_RECEIVER_ASSEMBLY_DELAY_S = 0.1
+SPEC_HUDDLE_EXIT_OFFSET_M = 1.5
+SPEC_CURVE_SAMPLES = 48
+SPEC_PLAYER_CLEARANCE_M = 0.75
+SPEC_MIN_SEPARATION_M = 0.68
+SPEC_STAGGER_STEP_S = 0.02
+SPEC_CLEARANCE_SAMPLE_S = 0.01
+SPEC_MAUL_SUPPORT_SPACING_M = 0.8
+SPEC_MAUL_REAR_DISTANCE_M = 0.8
+SPEC_MAUL_LATE_ROUTE_CLEARANCE_M = 1.5
+SPEC_MAUL_LATE_SUPPORT_SPEED_MPS = 4.5
+SPEC_MAUL_RECEIVER_LINE_SPEED_MPS = 2.0
+SPEC_MAUL_STAGE_HORIZONTAL_DELAY_FRACTION = 0.08
+SPEC_MAUL_STAGE_VERTICAL_ACCELERATION_FRACTION = 0.9
+SPEC_MAUL_STAGE_VERTICAL_BRAKING_FRACTION = 0.73
+SPEC_MAUL_RECEIVER_APPROACH_DEPTH_M = 1.5
+SPEC_MAUL_RECEIVER_START_TANGENT_M = 0.5
+SPEC_HOOKER_MAUL_SPEED_MPS = 4.0
+SPEC_HOT_RECEIVER_DEPTH_M = 2.0
+SPEC_HOT_RECEIVER_START_X = 16.0
+SPEC_HOT_RECEIVER_STANDBY_X = 10.0
+SPEC_HOT_SQUEEZE_RECEIVER_X = FIVE_M_LINE + 2.0
+SPEC_HOT_RECEIVER_ASSEMBLY_SPEED_MPS = 2.2
+SPEC_HOT_RECEIVER_SPEED_MPS = 4.0
+SPEC_HOT_WALK_IN_TURN_S = 1.0
+SPEC_HOT_RUN_INFIELD_M = 4.0
+SPEC_HOT_CLEARANCE_RUN_ON_M = 1.05
+SPEC_HOT_RUN_FORWARD_M = 1.5
+SPEC_HOT_ARC_DEPTH_M = 1.0
+SPEC_HOT_ARC_END_FACING_DEG = 35.0
+SPEC_HOT_STRAIGHT_RUN_M = 4.0
+SPEC_HOT_OFF_TOP_DELAY_S = 0.12
+SPEC_HOT_CARRY_S = 0.8
+SPEC_HOT_FOLLOWER_SPACING_M = 0.9
+SPEC_HOT_FOLLOWER_RUN_ON_M = 5.0
+SPEC_HOT_HOOKER_TARGET_X = 10.0
+SPEC_HOT_HOOKER_SPEED_MPS = 2.0
+SPEC_HOT_HOOKER_ROUTE_DEPTH_M = 2.0
+SPEC_HOT_OFFSCREEN_MARGIN_M = 5.0
+SPEC_HOT_POST_JUMP_FACING_DEG = 90.0
+SPEC_FLYBY_LEAD_SPEED_MPS = 1.6
+SPEC_RUN_COORDINATION_LIMIT_S = 12.0
+SPEC_FLYBY_LEAD_RUN_SPEED_MPS = 3.0
+SPEC_FLYBY_LINK_SPEED_MPS = 4.5
+SPEC_FLYBY_LINK_SPEED_BY_FORMATION_MPS = {"5-man-squeeze": 4.2, "7-man-squeeze": 4.35}
+SPEC_FLYBY_LINK_ACCELERATION_S = 1.6
+SPEC_FLYBY_PULL_SPEED_MPS = 3.0
+SPEC_FLYBY_FINISH_FORWARD_M = 0.4
+SPEC_FLYBY_LINK_INITIAL_INFIELD_M = 4.0
+SPEC_FLYBY_LINK_INITIAL_DEPTH_M = 2.3
+SPEC_FLYBY_LINK_ARC_DEPTH_M = 5.45
+SPEC_FLYBY_OUTSIDE_LINK_APPROACH_M = 3.0
+SPEC_FLYBY_OUTSIDE_LINK_DEPARTURE_GAP_M = 4.0
+SPEC_FLYBY_OUTSIDE_LINK_DEPTH_M = 3.0
+SPEC_FLYBY_OUTSIDE_LINK_FINISH_DEPTH_M = 4.0
+SPEC_FLYBY_OUTSIDE_LINK_FINISH_INSET_M = 0.2
+SPEC_FLYBY_LINK_FINISH_RUN_ON_M = 2.0
+SPEC_FLYBY_LEAD_ARC_DEPTH_M = 2.4
+SPEC_FLYBY_LEAD_ARC_DEPTH_BY_FORMATION_M = {"7-man-squeeze": 2.55}
+SPEC_FLYBY_LEAD_ARC_DEPTH_BY_FINISH_M = {"18m": 2.8}
+SPEC_FLYBY_RECESSED_LEAD_THRESHOLD_M = 0.5
+SPEC_FLYBY_RECESSED_LEAD_ARC_DEPTH_M = 2.9
+SPEC_FLYBY_RECESSED_LINK_ARC_DEPTH_M = 7.0
+SPEC_FLYBY_RECESSED_LINK_SPEED_MPS = 4.0
+SPEC_FLYBY_LEAD_INITIAL_RUN_M = 0.0
+SPEC_FLYBY_POD_SPACING_M = 2.0
+SPEC_FLYBY_POD_SPACING_TOLERANCE_M = 0.3
+SPEC_FLYBY_CARRY_FROM_JUMP_M = 5.8
+SPEC_FLYBY_RELATIVE_FINISH_PROFILE = {
+    "5-man-split": "18m", "5-man-squeeze": "15m-tight", "7-man-squeeze": "15m",
+}
+SPEC_FLYBY_LINK_RETREAT_DEPTH_M = 3.0
+SPEC_FLYBY_LINK_RETREAT_INFIELD_M = 0.75
+SPEC_FLYBY_LINK_PASS_SETBACK_M = 0.6
+SPEC_FLYBY_PULL_DEPTH_M = 1.5
+SPEC_FLYBY_PULL_EXIT_DEPTH_M = 2.0
+SPEC_FLYBY_PULL_TRAIL_X_M = 0.8
+SPEC_FLYBY_FOLLOWER_SPEED_MPS = 3.0
+SPEC_FLYBY_CLEANER_TRAIL_X_M = 1.4
+SPEC_FLYBY_CLEANER_DEPTH_M = 1.0
+SPEC_FLYBY_CLEANER_ARC_DEPTH_M = 4.0
+SPEC_FLYBY_EXTRA_PULL_DEPTH_M = 2.0
+SPEC_FLYBY_EXTRA_PULL_ARC_DEPTH_M = 6.0
+SPEC_FLYBY_EXTRA_PULL_INITIAL_SETBACK_M = 3.5
+SPEC_FLYBY_DETACH_DISTANCE_M = 0.3
+SPEC_FLYBY_DETACH_SPEED_MPS = 2.0
+SPEC_FLYBY_TURN_DURATION_S = 1.1
+SPEC_FLYBY_RUN_ON_M = 0.8
+SPEC_FLYBY_FINISH_X = {
+    "15m": FIFTEEN_M_LINE + SPEC_FLYBY_RUN_ON_M,
+    "15m-tight": 16.4,
+    "11-14m": 12.0,
+    "18m": 18.5,
+}
+SPEC_FLYBY_FINISH_ROUTE_OVERRIDES = {
+    "15m-tight": {
+        "lead_arc_depth_m": 2.8,
+        "lead_initial_run_m": 4.0,
+        "link_arc_depth_m": 7.0,
+        "link_finish_x_offset_m": 2.0,
+        "link_speed_mps": 4.5,
+    },
+}
+SPEC_FLYBY_PASS_DISTANCE_M = 1.0
+SPEC_APPROACH_TANGENT_M = 0.8
+SPEC_JUMPER_JOIN_TANGENT_M = 0.15
+
+# Formation-specific facing angles for each slot, front -> back.
+# INPUT convention (user/YAML): 0 = facing defence (+Y), clockwise positive,
+# so -90 = facing left (toward touchline/-X).
+# STORED convention (internal): standard maths, 0 = +X, counter-clockwise positive.
+# Conversion applied: internal = 90 - user_angle
+#
+# User angles:
+#   5-man split:   90, -90, -90, -90, -90
+#   5-man spread:  90,   0,   0,   0, -90
+#   5-man squeeze: 90,  60, -90, -90, -90
+#   7-man split:   90, -90, -90, -60,   0, -90, -90
+#   7-man spread:  90,   0,   0,   0,   0,   0, -90
+#   7-man squeeze: 90,   0,  90, -90, -90, -90, -90
+SLOT_FACING_DEG: dict[str, dict[str, list[float]]] = {
+    "5man": {
+        "split":   [  0.0, 180.0, 180.0, 180.0, 180.0],
+        "spread":  [  0.0,  90.0,  90.0,  90.0, 180.0],
+        "squeeze": [  0.0,  30.0, 180.0, 180.0, 180.0],
+    },
+    "5plus1": {
+        "split":   [  0.0, 180.0, 180.0, 180.0, 180.0],
+        "spread":  [  0.0,  90.0,  90.0,  90.0, 180.0],
+        "squeeze": [  0.0,  30.0, 180.0, 180.0, 180.0],
+    },
+    "7man": {
+        "split":   [  0.0, 180.0, 180.0, 150.0,  90.0, 180.0, 180.0],
+        "spread":  [  0.0,  90.0,  90.0,  90.0,  90.0,  90.0, 180.0],
+        "squeeze": [  0.0,  90.0,   0.0, 180.0, 180.0, 180.0, 180.0],
+    },
+    "4man": {
+        "spread":  [  0.0,  90.0,  90.0, 180.0],
+    },
+}
+
+# Key reference anchors are defined relative to hooker throw position.
+#
+# Tuning guide:
+# - Move the full pre-lineout cluster by changing *_OFFSET values here.
+# - Keep derived *_POS values expression-based so relationships stay intact.
+HOOKER_THROW_POS = (TOUCHLINE_X, 0.0)
+# Keep receiver in a fixed support channel 2m off the attack line.
+RECEIVER_FORMATION_OFFSET = (9.5, ATTACK_LINE_Y - 2.0)
+RECEIVER_FACING_DEG = 120.0
+HUDDLE_CENTER_OFFSET = (10.0, -7.5)
+
+RECEIVER_FORMATION_POS = (
+    HOOKER_THROW_POS[0] + RECEIVER_FORMATION_OFFSET[0],
+    HOOKER_THROW_POS[1] + RECEIVER_FORMATION_OFFSET[1],
+)
+
+HUDDLE_POS = (
+    HOOKER_THROW_POS[0] + HUDDLE_CENTER_OFFSET[0],
+    HOOKER_THROW_POS[1] + HUDDLE_CENTER_OFFSET[1],
+)
+
+# Call tokens and their target x positions on the pitch (metres from touchline).
+# Sub-variants ("1-", "2+" etc.) allow finer placement without needing new jumper roles.
+CALL_TOKEN_X = {
+    "0":  5.25,
+    "1":  6.1,
+    "1-": 7,
+    "2+": 8.75,
+    "2":  10.0,
+    "2-": 11.25,
+    "3+": 12.5,
+    "3":  14.0,
+}
+
+DEFAULT_FORMATION_CALLS = {"5-man-split": "2", "5-man-squeeze": "1"}
+
+# --------------------------------------------------------------- render ----
+# Rendering constants are intentionally centralized so visual tuning never
+# requires editing render.py.
+PREVIEW_WIDTH_PX = 1200
+PREVIEW_MARGIN_PX = 32
+PREVIEW_HEADER_PX = 180
+PREVIEW_PITCH_X_MIN = -1.0
+PREVIEW_PITCH_X_MAX = 17.0
+PREVIEW_PITCH_Y_MIN = -8.0
+PREVIEW_PITCH_Y_MAX = 3.5
+PREVIEW_PLAYER_RADIUS_M = 0.4
+PREVIEW_BALL_RADIUS_M = 0.21
+PREVIEW_LINE_DASH_M = 1.25
+PREVIEW_LINE_GAP_M = 1.25
+PREVIEW_PLAYER_LABEL_FONT_SIZE = 32
+PREVIEW_SPEECH_PADDING_X = 22
+PREVIEW_SPEECH_PADDING_Y = 10
+PREVIEW_SPEECH_GAP_PX = 42
+PREVIEW_FPS = FPS
+PREVIEW_END_HOLD_S = 1.0
+PITCH_COLOR = "#4f9a3a"
+
+PLAYER_ICON_SURFACE_SIZE = 128
+PLAYER_ICON_SVG_SCALE = 5.0
+PLAYER_ICON_BEZIER_SEGMENTS = 24
+PLAYER_ICON_LIGHTER_DELTA = 64
+PLAYER_ICON_BODY_RADIUS_UNITS = 10.0
+BALL_ASPECT_RATIO_Y = 0.65
+
+# Banner above the animated panel.
+BANNER_HEIGHT_PX = 180
+BANNER_BG_COLOR = "#202946"
+BANNER_TITLE_COLOR = "#7d96e8"
+BANNER_TITLE_ALPHA = 110
+BANNER_VALUE_COLOR = "#ffffff"
+BANNER_SIDE_PADDING_X = 18
+BANNER_TOP_PADDING_Y = 8
+BANNER_TITLE_FONT_SIZE = 36
+BANNER_VALUE_FONT_SIZE = 132
+BANNER_TITLE_VALUE_GAP = 0
+BANNER_SECTION_GAP = 130
+BANNER_MIN_VALUE_FONT_SIZE = 40
+BANNER_BOTTOM_PADDING_Y = 6
+BANNER_FONT_PREFER_NARROW = True
+BANNER_ARROW_COLOR = "#7d96e8"
+BANNER_ARROW_ALPHA = 110
+BANNER_ARROW_COUNT = 1
+BANNER_ARROW_HEAD_WIDTH = 42
+BANNER_ARROW_HEAD_HEIGHT = 28
+BANNER_ARROW_VERTICAL_BIAS = 0.6

@@ -1,0 +1,34 @@
+formation: 5-man-split
+call: "21"
+play: cold
+trigger: J2
+huddle_call: 5-man Split 21 Cold
+
+roles: [hooker, L1, J1, J2, J3, L2, R]
+
+sequence:
+  - cue: {speaker: J2, text: Set}
+    parallel:
+      - {action: move, actor: L2, to: "1.receiver", via: line_exit, turn_while_moving: true, constant_speed: true, overlap_next: true}
+      - {action: move, actor: J1, to: "2.front_lifter", via: attack_side, turn_while_moving: true}
+      - {action: move, actor: J2, to: "1.jumper", after_movement: J1, turn_while_moving: true}
+      - {action: move, actor: J3, to: "2.jumper", turn_while_moving: true, constant_speed: true}
+      - {action: move, actor: R, to: "1.back_lifter", via: arrival, after_movement: L2, avoid: [J1, J2, J3], start_delay: 0.5, turn_while_moving: true}
+
+  - parallel:
+      - {action: lift_and_jump, jumper: J2, lifters: [L1, R], target: "1"}
+      - {action: throw, from: hooker, to: J2, arrive_at: jump_peak, after_staging: true, speed: 5.5}
+
+  - parallel:
+      - action: cold_maul
+        carrier: J2
+        receiver: L2
+        rear: hooker
+        rear_speed: 4.0
+        support: [J3, J1]
+        support_order: listed
+        support_speeds: {J1: 1.3}
+        support_start: throw_release
+        support_turn_while_moving: true
+        support_targets: {J1: "1.maul_right", J3: "1.maul_left"}
+        support_routes: {hooker: maul_wrap, J1: direct, J3: maul_wrap}

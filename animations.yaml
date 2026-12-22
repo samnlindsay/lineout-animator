@@ -1,0 +1,23 @@
+# Catalogue of all supported attacking calls; choreography stays in call_specs/.
+spec_dir: call_specs
+variants: [normal]
+defences: [hinge]
+
+calls:
+  - {formation: 5-man-split, call: "2", plays: [cold, hot, flyby], variants: [normal, bang]}
+  - {formation: 5-man-split, call: "3", plays: [hot, flyby]}
+  - {formation: 5-man-split, call: "20", plays: [cold]}
+  - {formation: 5-man-split, call: "21", plays: [cold]}
+
+  - {formation: 5-man-squeeze, call: "1", plays: [cold, hot], variants: [normal, bang]}
+  - {formation: 5-man-squeeze, call: "2+", plays: [cold, hot, flyby]}
+  - {formation: 5-man-squeeze, call: "3", plays: [hot, flyby]}
+  - {formation: 5-man-squeeze, call: "11", plays: [cold]}
+  - {formation: 5-man-squeeze, call: "12", plays: [cold, hot, flyby]}
+
+  - {formation: 7-man-squeeze, call: "1", plays: [cold], variants: [normal, bang]}
+  - {formation: 7-man-squeeze, call: "2+", plays: [cold]}
+  # Call 1 has no Flyby specification; use 2+ for the formation's Bang Flyby.
+  - {formation: 7-man-squeeze, call: "2+", plays: [flyby], variants: [normal, bang]}
+  - {formation: 7-man-squeeze, call: "11", plays: [cold, flyby]}
+  - {formation: 7-man-squeeze, call: "12", plays: [cold, flyby]}

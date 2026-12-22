@@ -1,0 +1,26 @@
+formation: 5-man-split
+call: "3"
+play: flyby
+trigger: J2
+huddle_call: 5-man Split 3 Flyby
+formation_offsets: {J2: 0.75, L2: 0.1}
+fit_players_at_end: false
+
+roles: [hooker, L1, J1, J2, J3, L2, R]
+
+sequence:
+  - cue: {speaker: J2, text: Set}
+    parallel:
+      - {action: move, actor: J2, to: "3.front_lifter", turn_while_moving: true, constant_speed: true, overlap_next: true}
+      - {action: move, actor: J3, to: "3.jumper"}
+      - {action: move, actor: L2, to: "3.back_lifter"}
+
+  - parallel:
+      - {action: lift_and_jump, jumper: J3, lifters: [J2, L2], target: "3"}
+      - {action: throw, from: hooker, to: J3, arrive_at: jump_peak}
+
+  - parallel:
+      - {action: cold_maul, carrier: J3, receiver: R, receiver_start_with: J2, support_start: throw_release, support: []}
+
+  - parallel:
+      - {action: flyby_pod, receiver: R, lead: J1, link: hooker, finish: "15m-tight"}

@@ -1,0 +1,17 @@
+formation: 5-man-split
+call: Bang
+play: hot
+trigger: J2
+roles: [hooker, L1, J1, J2, J3, L2, "9"]
+walk_in:
+  cue: {speaker: J2, text: Bang}
+  cue_fraction: 0.2
+  target: "1.back_lifter"
+  speed: 2.0
+  prepare: {J1: "1.jumper"}
+sequence:
+  - parallel:
+      - {action: lift_and_jump, jumper: J1, lifters: [L1, J2], target: "1"}
+      - {action: throw, from: hooker, to: J1, arrive_at: jump_peak, on_trigger_arrival: true}
+  - parallel:
+      - {action: hot_pass, carrier: J1, receiver: "9", followers: [], hooker: hooker}

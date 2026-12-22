@@ -1,0 +1,25 @@
+formation: 5-man-split
+call: "2"
+play: flyby
+trigger: J2
+shorthand: true
+
+roles: [hooker, L1, J1, J2, J3, L2, R]
+
+sequence:
+  - cue: {speaker: J2, text: Set}
+    parallel:
+      - {action: move, actor: J1, to: "2.front_lifter", via: attack_side, turn_while_moving: true, smooth_turn: true}
+      - {action: move, actor: J2, to: front_bailout, after_movement: J1}
+      - {action: move, actor: J3, to: "2.jumper"}
+      - {action: move, actor: L2, to: "2.back_lifter"}
+
+  - parallel:
+      - {action: lift_and_jump, jumper: J3, lifters: [J1, L2], target: "2"}
+      - {action: throw, from: hooker, to: J3, arrive_at: jump_peak}
+
+  - parallel:
+      - {action: cold_maul, carrier: J3, receiver: R, support_start: ball_passes, support: [J2], support_routes: {J2: direct}, support_turn_while_moving: true, support_speed: 2.4}
+
+  - parallel:
+      - {action: flyby_pod, receiver: R, lead: L1, link: hooker}

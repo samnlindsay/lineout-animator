@@ -1,0 +1,22 @@
+formation: 5-man-squeeze
+call: "1"
+play: hot
+trigger: J2
+shorthand: true
+receiver_join: manual
+
+roles: [hooker, L1, J1, J2, J3, L2, "9"]
+
+sequence:
+  - parallel:
+      - {action: move, actor: L1, to: "1.front_lifter"}
+      - {action: move, actor: J1, to: "1.jumper", turn_while_moving: true}
+      - {action: move, actor: J2, to: "1.back_lifter", after_movement: J1}
+      - {action: move, actor: "9", to: "1.receiver", via: direct_arrival, after_movement: J1, turn_while_moving: true, speed: 2.4, start_delay: 0.2, overlap_next: true}
+
+  - parallel:
+      - {action: lift_and_jump, jumper: J1, lifters: [L1, J2], target: "1"}
+      - {action: throw, from: hooker, to: J1, arrive_at: jump_peak, speed: 5.0}
+
+  - parallel:
+      - {action: hot_pass, carrier: J1, receiver: "9", followers: [], hooker: hooker}

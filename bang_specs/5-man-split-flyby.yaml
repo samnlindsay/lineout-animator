@@ -1,0 +1,19 @@
+formation: 5-man-split
+call: Bang
+play: flyby
+trigger: J2
+roles: [hooker, L1, J1, J2, J3, L2, R]
+walk_in:
+  cue: {speaker: J2, text: Bang}
+  cue_fraction: 0.2
+  target: "1.back_lifter"
+  speed: 2.0
+  prepare: {J1: "1.jumper"}
+sequence:
+  - parallel:
+      - {action: lift_and_jump, jumper: J1, lifters: [L1, J2], target: "1"}
+      - {action: throw, from: hooker, to: J1, arrive_at: jump_peak, on_trigger_arrival: true}
+  - parallel:
+      - {action: cold_maul, carrier: J1, receiver: R, support_start: throw_release, support: [J3], support_routes: {J3: attack_side}}
+  - parallel:
+      - {action: flyby_pod, receiver: R, lead: hooker, link: L2, finish: jump-relative, link_approach: retreat}
