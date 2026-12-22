@@ -6,8 +6,8 @@ from PIL import Image, ImageChops, ImageColor
 
 from preview import formation_label
 from src import config, interpolate, render
-from src.call_spec import load_call_spec
-from src.models import Team
+from src.call_spec import load_call_spec, with_bang
+from src.models import BannerHighlight, Team
 from src.preview_render import _ball_sprite, _font, _speech_sprite, render_preview
 from src.spec_choreography import build_call_timeline
 
@@ -171,6 +171,116 @@ def test_split_3_flyby_uses_the_same_pitch_scale_as_hot(tmp_path, monkeypatch):
 
 def test_formation_heading_keeps_man_hyphenated():
     assert formation_label("5-man-split") == "5-man Split"
+
+
+@pytest.mark.parametrize("filename", ["5man-squeeze-12-cold.yaml", "5man-squeeze-11-cold.yaml"])
+def test_banner_highlights_follow_formation_dummy_throw_and_rip(filename):
+    spec = load_call_spec(SPEC_PATH.with_name(filename))
+    timeline = build_call_timeline(spec)
+    highlights = timeline["banner_highlights"]
+    formation = next(item for item in highlights if item.section == "formation")
+    calls = [item for item in highlights if item.section == "call"]
+    play = next(item for item in highlights if item.section == "play")
+    events = {event["type"]: event["time"] for event in timeline["events"]}
+    release = next(time for time, holder in timeline["ball_holder_changes"] if time > 0 and holder is None)
+
+    label = formation_label(spec.formation)
+    assert label[formation.text_start:formation.text_end] == "Squeeze"
+    assert formation.start == events["assembly_ready"]
+    assert formation.end >= events["trigger_arrival"]
+    assert [(item.text_start, item.text_end) for item in calls] == [(0, 1), (1, 2)]
+    assert calls[0].start == events["dummy_jump_start"]
+    assert calls[0].end >= events["dummy_jump_end"]
+    assert calls[1].start == release
+    assert play.start == events["rip_start"]
+
+
+@pytest.mark.parametrize("number", ["20", "21"])
+def test_banner_highlights_staging_then_throw_for_split_calls(number):
+    spec = load_call_spec(SPEC_PATH.with_name(f"5man-split-{number}-cold.yaml"))
+    timeline = build_call_timeline(spec)
+    calls = [item for item in timeline["banner_highlights"] if item.section == "call"]
+    release = next(time for time, holder in timeline["ball_holder_changes"] if time > 0 and holder is None)
+    assert [(item.text_start, item.text_end) for item in calls] == [(0, 1), (1, 2)]
+    assert calls[0].start < calls[0].end <= release
+    assert calls[1].start == release
+
+
+def test_bang_highlights_only_bang_and_not_original_number():
+    spec = with_bang(load_call_spec(SPEC_PATH.with_name("5man-squeeze-12-cold.yaml")))
+    timeline = build_call_timeline(spec)
+    calls = [item for item in timeline["banner_highlights"] if item.section == "call"]
+    label = f"{spec.call} / Bang"
+    assert len(calls) == 1
+    assert label[calls[0].text_start:calls[0].text_end] == "Bang"
+    assert calls[0].start == next(time for time, holder in timeline["ball_holder_changes"] if time > 0 and holder is None)
+
+
+def test_call_modifier_highlights_with_its_number():
+    spec = load_call_spec(SPEC_PATH.with_name("5man-squeeze-2plus-cold.yaml"))
+    timeline = build_call_timeline(spec)
+    highlight = next(item for item in timeline["banner_highlights"] if item.section == "call")
+    assert spec.call[highlight.text_start:highlight.text_end] == "2+"
+
+
+@pytest.mark.parametrize(("path", "event_type"), [
+    (HOT_PATH, "hot_pass_start"),
+    (FLYBY_PATH, "jump_descent_start"),
+])
+def test_play_highlight_follows_ball_transfer(path, event_type):
+    timeline = build_call_timeline(load_call_spec(path))
+    highlight = next(item for item in timeline["banner_highlights"] if item.section == "play")
+    event = next(event for event in timeline["events"] if event["type"] == event_type)
+    assert highlight.start == event["time"]
+    assert highlight.end == pytest.approx(highlight.start + config.BANNER_HIGHLIGHT_DURATION_S)
+
+
+def test_banner_draws_only_selected_digits_and_play_colours():
+    summary = {"formation": "5-man Squeeze", "call": "12", "play": "Cold"}
+    baseline = render.surface_to_image(render.build_banner_surface(1200, summary)).convert("RGB")
+    first = render.surface_to_image(render.build_banner_surface(
+        1200, summary, (BannerHighlight("call", 0, 1, 0, 1),),
+    )).convert("RGB")
+    second = render.surface_to_image(render.build_banner_surface(
+        1200, summary, (BannerHighlight("call", 0, 1, 1, 2),),
+    )).convert("RGB")
+    first_box = ImageChops.difference(baseline, first).getbbox()
+    second_box = ImageChops.difference(baseline, second).getbbox()
+    assert first_box is not None and second_box is not None
+    assert first_box[2] <= second_box[0] + 4
+    assert any(color == ImageColor.getrgb(config.BANNER_HIGHLIGHT_COLOR) for _, color in first.getcolors(1200 * 180))
+    for play in ("Hot", "Cold", "Flyby"):
+        summary["play"] = play
+        play_image = render.surface_to_image(render.build_banner_surface(
+            1200, summary, (BannerHighlight("play", 0, 1),),
+        )).convert("RGB")
+        assert any(color == ImageColor.getrgb(config.BANNER_PLAY_HIGHLIGHT_COLORS[play.lower()])
+                   for _, color in play_image.getcolors(1200 * 180)), play
+
+
+def test_rendered_gif_highlights_only_during_the_scheduled_event(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "PREVIEW_WIDTH_PX", 480)
+    monkeypatch.setattr(config, "PREVIEW_FPS", 4)
+    timeline = build_call_timeline(load_call_spec(SPEC_PATH.with_name("5man-squeeze-12-cold.yaml")))
+    path = render_preview(
+        timeline, tmp_path / "highlight.gif",
+        {"formation": "Squeeze", "call": "12", "play": "Cold"},
+    )
+    dummy = next(item for item in timeline["banner_highlights"] if item.section == "call")
+    with Image.open(path) as gif:
+        gif.seek(0)
+        first = gif.convert("RGB").crop((0, 0, gif.width, config.BANNER_HEIGHT_PX))
+        gif.seek(math.ceil(dummy.start * config.PREVIEW_FPS))
+        during = gif.convert("RGB").crop((0, 0, gif.width, config.BANNER_HEIGHT_PX))
+        gif.seek(math.ceil(dummy.end * config.PREVIEW_FPS))
+        after = gif.convert("RGB").crop((0, 0, gif.width, config.BANNER_HEIGHT_PX))
+    def red_pixels(image):
+        return sum(count for count, (red, green, blue) in image.getcolors(480 * 180)
+                   if red > 150 and green < 130 and blue < 130)
+
+    assert red_pixels(first) == 0
+    assert red_pixels(during) > 0
+    assert red_pixels(after) == 0
 
 
 def test_defenders_start_opposite_the_attack_and_remain_stationary():

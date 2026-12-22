@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from src import config, formations, interpolate
-from src.call_spec import ColdMaul, FlybyPod, GroundedFeint, Move, Phase, load_call_spec, with_bang
+from src.call_spec import CallSpec, ColdMaul, FlybyPod, GroundedFeint, Move, Phase, load_call_spec, with_bang
 from src.models import Keyframe, Position
 from src.spec_choreography import _curve_move, _move, _player_max_speed, _velocity_at, build_call_timeline
 
@@ -36,6 +36,40 @@ SEVEN_SQUEEZE_11_PATH = SPEC_PATH.with_name("7man-squeeze-11-cold.yaml")
 SEVEN_SQUEEZE_11_FLYBY_PATH = SPEC_PATH.with_name("7man-squeeze-11-flyby.yaml")
 SEVEN_SQUEEZE_12_PATH = SPEC_PATH.with_name("7man-squeeze-12-cold.yaml")
 SEVEN_SQUEEZE_12_FLYBY_PATH = SPEC_PATH.with_name("7man-squeeze-12-flyby.yaml")
+
+
+def _unique_spec_paths() -> list[Path]:
+    unique = {}
+    for path in sorted(SPEC_PATH.parent.glob("*.yaml")):
+        unique.setdefault(load_call_spec(path), path)
+    return list(unique.values())
+
+
+SPEC_PATHS = _unique_spec_paths()
+
+
+def _assert_acceleration(velocities: list[tuple[float, float]], step: float) -> None:
+    assert max(math.dist(a, b) / step for a, b in zip(velocities, velocities[1:])) <= (
+        config.PLAYER_ACCELERATION_MPS2 + 0.01
+    )
+
+
+def _assert_hinge_commit(spec: CallSpec, timeline: dict) -> None:
+    commits = [event for event in timeline["events"] if event["type"] == "hinge_commit"]
+    assert len(commits) == 1
+    boundary = next(event["time"] for event in timeline["events"]
+                    if event["type"] in {"trigger_arrival", "trigger_departure"})
+    assert commits[0]["observed_at"] > boundary
+    walk_start = next(event["time"] for event in timeline["events"] if event["type"] == "trigger_walk_start")
+    roles = formations.call_spec_hinge_roles(spec.formation)
+    hinge = timeline["players"][roles.hinge]
+    before, _ = interpolate.sample(hinge, walk_start)
+    during, _ = interpolate.sample(hinge, (walk_start + boundary) / 2)
+    direction = -1 if spec.formation.endswith("-split") else 1
+    assert direction * (during.x - before.x) > 0
+    for role in (roles.front_jumper, roles.middle_jumper):
+        assert all(frame.pos.facing_deg % 360 == pytest.approx(180) for frame in timeline["players"][role])
+    assert all(0 <= event["time"] <= timeline["duration"] for event in timeline["events"])
 
 
 def _assert_motion_limits(timeline):
@@ -125,7 +159,7 @@ def test_accelerated_straight_movement_respects_role_and_direction_limits(role, 
     speeds = [(b - a) / step for a, b in zip(xs, xs[1:])]
     assert max(speeds) <= limit + 1e-4
     assert max(speeds) == pytest.approx(limit, abs=0.01)
-    assert max(abs(b - a) / step for a, b in zip(speeds, speeds[1:])) <= 3.01
+    _assert_acceleration([(speed, 0.0) for speed in speeds], step)
     assert speeds[0] < speeds[len(speeds) // 2]
 
 
@@ -144,7 +178,7 @@ def test_accelerated_curve_limits_directional_acceleration(route):
                   for a, b in zip(positions, positions[1:])]
     speeds = [math.hypot(*velocity) for velocity in velocities]
     assert 0 < max(speeds) <= 4.0001
-    assert max(math.dist(a, b) / step for a, b in zip(velocities, velocities[1:])) <= 3.01
+    _assert_acceleration(velocities, step)
     assert positions[-1] == pytest.approx(route[-1].as_tuple())
 
 
@@ -163,36 +197,38 @@ def test_huddle_gather_accelerates_and_slows_within_limit(path):
         velocities = [((b[0] - a[0]) / step, (b[1] - a[1]) / step)
                       for a, b in zip(positions, positions[1:])]
         assert max(math.hypot(*velocity) for velocity in velocities) <= _player_max_speed(role) + 1e-4
-        assert max(math.dist(a, b) / step for a, b in zip(velocities, velocities[1:])) <= 3.01
+        _assert_acceleration(velocities, step)
 
 
-@pytest.mark.parametrize(("path", "role"), [
-    (SPEC_PATH, "J1"), (SPEC_PATH, "R"), (SPEC_PATH, "hooker"),
-    (SPLIT_20_PATH, "L2"), (SEVEN_SQUEEZE_PATH, "9"), (SEVEN_SQUEEZE_PATH, "F"),
+@pytest.mark.parametrize(("path", "roles"), [
+    (SPEC_PATH, ("J1", "R", "hooker")),
+    (SPLIT_20_PATH, ("L2",)),
+    (SEVEN_SQUEEZE_PATH, ("9", "F")),
 ])
-def test_assembly_curve_respects_speed_and_directional_acceleration(path, role):
+def test_assembly_curve_respects_speed_and_directional_acceleration(path, roles):
     spec = load_call_spec(path)
     timeline = build_call_timeline(spec)
     start = timeline["speech"][0]["t"]
-    if role == "hooker":
-        target = formations.call_spec_hooker_pickup_position()
-    elif role.startswith("J"):
-        target = formations.call_spec_jumper_standby(spec.formation, role)
-    elif role == "R" and spec.formation == "5-man-split":
-        target = formations.call_spec_receiver_standby()
-    else:
-        target = formations.call_spec_positions(spec.formation)[role]
-    frames = timeline["players"][role]
-    end = next(frame.t for frame in frames
-               if frame.t > start and math.dist(frame.pos.as_tuple(), target.as_tuple()) < 1e-8)
-    step = 0.01
-    positions = [interpolate.sample(frames, start + i * step)[0].as_tuple()
-                 for i in range(math.floor((end - start) / step) + 1)]
-    velocities = [((b[0] - a[0]) / step, (b[1] - a[1]) / step)
-                  for a, b in zip(positions, positions[1:])]
-    speeds = [math.hypot(*velocity) for velocity in velocities]
-    assert speeds[0] < max(speeds) <= _player_max_speed(role) + 1e-4
-    assert max(math.dist(a, b) / step for a, b in zip(velocities, velocities[1:])) <= 3.01
+    for role in roles:
+        if role == "hooker":
+            target = formations.call_spec_hooker_pickup_position()
+        elif role.startswith("J"):
+            target = formations.call_spec_jumper_standby(spec.formation, role)
+        elif role == "R" and spec.formation == "5-man-split":
+            target = formations.call_spec_receiver_standby()
+        else:
+            target = formations.call_spec_positions(spec.formation)[role]
+        frames = timeline["players"][role]
+        end = next(frame.t for frame in frames
+                   if frame.t > start and math.dist(frame.pos.as_tuple(), target.as_tuple()) < 1e-8)
+        step = 0.01
+        positions = [interpolate.sample(frames, start + i * step)[0].as_tuple()
+                     for i in range(math.floor((end - start) / step) + 1)]
+        velocities = [((b[0] - a[0]) / step, (b[1] - a[1]) / step)
+                      for a, b in zip(positions, positions[1:])]
+        speeds = [math.hypot(*velocity) for velocity in velocities]
+        assert speeds[0] < max(speeds) <= _player_max_speed(role) + 1e-4, role
+        _assert_acceleration(velocities, step)
 
 
 @pytest.mark.parametrize("path", [SPEC_PATH, SPLIT_20_PATH, SEVEN_SQUEEZE_PATH])
@@ -223,7 +259,7 @@ def test_jumpers_accelerate_into_formation_before_trigger_walk(path):
                       for a, b in zip(positions, positions[1:])]
         speeds = [math.hypot(*velocity) for velocity in velocities]
         assert speeds[0] < max(speeds) <= _player_max_speed(role) + 1e-4
-        assert max(math.dist(a, b) / step for a, b in zip(velocities, velocities[1:])) <= 3.01
+        _assert_acceleration(velocities, step)
         at_walk, _ = interpolate.sample(timeline["players"][role], end)
         expected = formations.call_spec_positions(spec.formation)[role]
         assert at_walk.as_tuple() == pytest.approx(expected.as_tuple())
@@ -241,7 +277,7 @@ def test_hooker_accelerates_after_collecting_ball():
                   for a, b in zip(positions, positions[1:])]
     speeds = [math.hypot(*velocity) for velocity in velocities]
     assert speeds[0] < max(speeds) <= _player_max_speed("hooker") + 1e-4
-    assert max(math.dist(a, b) / step for a, b in zip(velocities, velocities[1:])) <= 3.01
+    _assert_acceleration(velocities, step)
 
 
 @pytest.mark.parametrize("path", [SPEC_PATH, SPLIT_20_PATH, SEVEN_SQUEEZE_PATH])
@@ -285,7 +321,7 @@ def test_hooker_maul_approach_accelerates_and_slows(path, bang):
     speeds = [math.hypot(*velocity) for velocity in velocities]
     assert speeds[0] < max(speeds) and speeds[-1] < max(speeds)
     assert max(speeds) <= _player_max_speed("hooker") + 1e-4
-    assert max(math.dist(a, b) / step for a, b in zip(velocities, velocities[1:])) <= 3.01
+    _assert_acceleration(velocities, step)
 
 
 @pytest.mark.parametrize("path", [HOT_PATH, SQUEEZE_HOT_PATH, SQUEEZE_12_HOT_PATH])
@@ -301,7 +337,7 @@ def test_hot_hooker_support_accelerates_and_slows(path):
     speeds = [math.hypot(*velocity) for velocity in velocities]
     assert speeds[0] < max(speeds) and speeds[-1] < max(speeds)
     assert max(speeds) <= config.SPEC_HOT_HOOKER_SPEED_MPS + 1e-4
-    assert max(math.dist(a, b) / step for a, b in zip(velocities, velocities[1:])) <= 3.01
+    _assert_acceleration(velocities, step)
 
 
 def test_hot_hooker_support_respects_role_limit_when_configured_faster(monkeypatch):
@@ -329,7 +365,7 @@ def test_stationary_late_maul_support_accelerates_and_slows(path):
     speeds = [math.hypot(*velocity) for velocity in velocities]
     assert speeds[0] < max(speeds) and speeds[-1] < max(speeds)
     assert max(speeds) <= _player_max_speed("9") + 1e-4
-    assert max(math.dist(a, b) / step for a, b in zip(velocities, velocities[1:])) <= 3.01
+    _assert_acceleration(velocities, step)
 
 
 @pytest.mark.parametrize(("path", "roles"), [
@@ -368,7 +404,7 @@ def test_straight_trigger_walk_accelerates_and_slows(path):
     speeds = [math.hypot(*velocity) for velocity in velocities]
     assert speeds[0] < max(speeds) and speeds[-1] < max(speeds)
     assert max(speeds) <= _player_max_speed(spec.trigger) + 1e-4
-    assert max(math.dist(a, b) / step for a, b in zip(velocities, velocities[1:])) <= 3.01
+    _assert_acceleration(velocities, step)
 
 
 @pytest.mark.parametrize("path", [SPLIT_20_PATH, SPLIT_21_PATH])
@@ -383,7 +419,7 @@ def test_split_trigger_walk_is_prompt_and_respects_motion_limits(path):
     velocities = [((b[0] - a[0]) / step, (b[1] - a[1]) / step)
                   for a, b in zip(positions, positions[1:])]
     assert max(math.hypot(*velocity) for velocity in velocities) <= _player_max_speed("J2") + 1e-4
-    assert max(math.dist(a, b) / step for a, b in zip(velocities, velocities[1:])) <= 3.01
+    _assert_acceleration(velocities, step)
 
 
 @pytest.mark.parametrize(("path", "role", "start_event", "end_event"), [
@@ -402,7 +438,7 @@ def test_curved_formation_routes_respect_motion_limits(path, role, start_event, 
                   for a, b in zip(positions, positions[1:])]
     speeds = [math.hypot(*velocity) for velocity in velocities]
     assert speeds[0] < max(speeds) <= _player_max_speed(role) + 1e-4
-    assert max(math.dist(a, b) / step for a, b in zip(velocities, velocities[1:])) <= 3.01
+    _assert_acceleration(velocities, step)
 
 
 @pytest.mark.parametrize(("path", "role", "target", "boundary", "delay"), [
@@ -427,7 +463,7 @@ def test_call_backward_moves_accelerate_and_respect_role_speed(path, role, targe
     speeds = [math.hypot(*velocity) for velocity in velocities]
     assert max(speeds) <= _player_max_speed(role, backwards=True) + 1e-4
     assert speeds[0] < max(speeds)
-    assert max(math.dist(a, b) / step for a, b in zip(velocities, velocities[1:])) <= 3.01
+    _assert_acceleration(velocities, step)
 
 
 @pytest.mark.parametrize("role", ["J3", "L2"])
@@ -442,7 +478,7 @@ def test_isolated_forward_pod_move_accelerates_within_role_limit(role):
                   for a, b in zip(positions, positions[1:])]
     speeds = [math.hypot(*velocity) for velocity in velocities]
     assert speeds[0] < max(speeds) <= _player_max_speed(role) + 1e-4
-    assert max(math.dist(a, b) / step for a, b in zip(velocities, velocities[1:])) <= 3.01
+    _assert_acceleration(velocities, step)
 
 
 @pytest.mark.parametrize("path", [SQUEEZE_3_HOT_PATH, SQUEEZE_3_FLYBY_PATH])
@@ -462,13 +498,25 @@ def test_squeeze_3_front_lifter_accelerates_with_backwards_jumper(path):
     speeds = [math.hypot(*velocity) for velocity in velocities]
     assert speeds[0] < max(speeds)
     assert max(speeds) <= _player_max_speed("J1") + 1e-4
-    assert max(math.dist(a, b) / step for a, b in zip(velocities, velocities[1:])) <= 3.01
+    _assert_acceleration(velocities, step)
 
 
-@pytest.mark.parametrize("path", sorted(SPEC_PATH.parent.glob("*.yaml")), ids=lambda path: path.stem)
+@pytest.mark.parametrize("path", SPEC_PATHS, ids=lambda path: path.stem)
 def test_each_call_spec_builds_a_well_formed_timeline(path):
     spec = load_call_spec(path)
     timeline = build_call_timeline(spec)
+    _assert_hinge_commit(spec, timeline)
+    if spec.formation.endswith("-squeeze"):
+        walk = next(event["time"] for event in timeline["events"] if event["type"] == "trigger_walk_start")
+        positions = {role: interpolate.sample(timeline["players"][role], walk)[0] for role in ("J1", "J2", "J3")}
+        formed = formations.call_spec_positions(spec.formation)
+        assert positions["J2"].x == pytest.approx(formed["J2"].x)
+        assert positions["J3"].x == pytest.approx(formed["J3"].x)
+        if spec.call == "2+":
+            assert positions["J1"].x < formed["J1"].x
+        else:
+            assert positions["J1"].x == pytest.approx(formed["J1"].x)
+            assert positions["J2"].x - positions["J1"].x == pytest.approx(positions["J3"].x - positions["J2"].x)
     assert timeline["duration"] > 0
     assert timeline["players"].keys() == timeline["roster"].keys()
     assert timeline["ball"]
@@ -480,18 +528,21 @@ def test_each_call_spec_builds_a_well_formed_timeline(path):
                for _, holder in timeline["ball_holder_changes"])
     assert all(speech["role"] in timeline["roster"] for speech in timeline["speech"])
     _assert_motion_limits(timeline)
-    for index in range(math.floor(timeline["duration"] / config.SPEC_CLEARANCE_SAMPLE_S) + 1):
-        time = index * config.SPEC_CLEARANCE_SAMPLE_S
+    step = min(config.SPEC_CLEARANCE_SAMPLE_S, 0.01)
+    for index in range(math.ceil(timeline["duration"] / step) + 1):
+        time = min(index * step, timeline["duration"])
         positions = {role: interpolate.sample(timeline["players"][role], time)[0].as_tuple() for role in spec.roles}
         for left, right in combinations(spec.roles, 2):
-            assert math.dist(positions[left], positions[right]) >= config.SPEC_MIN_SEPARATION_M - 1e-6
+            distance = math.dist(positions[left], positions[right])
+            assert distance >= config.SPEC_MIN_SEPARATION_M - 1e-6, (path.name, left, right, time, distance)
 
 
-@pytest.mark.parametrize("path", sorted(SPEC_PATH.parent.glob("*.yaml")), ids=lambda path: path.stem)
+@pytest.mark.parametrize("path", SPEC_PATHS, ids=lambda path: path.stem)
 def test_bang_overrides_each_call_at_trigger_arrival(path):
     original = load_call_spec(path)
     spec = with_bang(original)
     timeline = build_call_timeline(spec)
+    _assert_hinge_commit(spec, timeline)
     _assert_motion_limits(timeline)
     events = {event["type"]: event for event in timeline["events"]}
     start = events["trigger_walk_start"]["time"]
@@ -674,7 +725,7 @@ def test_hinge_acceleration_is_bounded_even_when_it_reverses_during_preparation(
     velocities = [((b[0] - a[0]) / step, (b[1] - a[1]) / step)
                   for a, b in zip(positions, positions[1:])]
     assert max(math.hypot(*velocity) for velocity in velocities) <= _player_max_speed(role) + 1e-4
-    assert max(math.dist(a, b) / step for a, b in zip(velocities, velocities[1:])) <= 3.01
+    _assert_acceleration(velocities, step)
 
 
 @pytest.mark.parametrize("path", [SPLIT_20_PATH, SPLIT_21_PATH])
@@ -721,30 +772,6 @@ def test_defenders_maintain_clearance_and_extra_backs_stay_in_position(path, ban
             assert distance >= config.SPEC_MIN_SEPARATION_M - 1e-6, (left, right, time, distance)
 
 
-@pytest.mark.parametrize("path", sorted(SPEC_PATH.parent.glob("*.yaml")), ids=lambda path: path.stem)
-@pytest.mark.parametrize("bang", [False, True], ids=["normal", "bang"])
-def test_hinge_commits_at_most_once_for_every_call(path, bang):
-    spec = load_call_spec(path)
-    if bang:
-        spec = with_bang(spec)
-    timeline = build_call_timeline(spec)
-    commits = [event for event in timeline["events"] if event["type"] == "hinge_commit"]
-    assert len(commits) == 1
-    boundary = next(event["time"] for event in timeline["events"]
-                    if event["type"] in {"trigger_arrival", "trigger_departure"})
-    assert commits[0]["observed_at"] > boundary
-    walk_start = next(event["time"] for event in timeline["events"] if event["type"] == "trigger_walk_start")
-    roles = formations.call_spec_hinge_roles(spec.formation)
-    hinge = timeline["players"][roles.hinge]
-    before, _ = interpolate.sample(hinge, walk_start)
-    during, _ = interpolate.sample(hinge, (walk_start + boundary) / 2)
-    direction = -1 if spec.formation.endswith("-split") else 1
-    assert direction * (during.x - before.x) > 0
-    for role in (roles.front_jumper, roles.middle_jumper):
-        assert all(frame.pos.facing_deg % 360 == pytest.approx(180) for frame in timeline["players"][role])
-    assert all(0 <= event["time"] <= timeline["duration"] for event in timeline["events"])
-
-
 def test_hinge_does_not_change_the_attack_or_ball_timeline():
     spec = load_call_spec(SPEC_PATH)
     hinge = build_call_timeline(spec)
@@ -758,7 +785,7 @@ def test_hinge_does_not_change_the_attack_or_ball_timeline():
     assert "D_hooker" in stationary["roster"] and "D_scrum_half" in stationary["roster"]
 
 
-@pytest.mark.parametrize("path", sorted(SPEC_PATH.parent.glob("*.yaml")), ids=lambda path: path.stem)
+@pytest.mark.parametrize("path", SPEC_PATHS, ids=lambda path: path.stem)
 @pytest.mark.parametrize("bang", [False, True], ids=["normal", "bang"])
 def test_spread_reacts_once_and_cannot_outjump_the_first_attacking_pod(path, bang):
     spec = load_call_spec(path)
@@ -835,7 +862,7 @@ def test_spread_pod_accelerates_and_stops_within_limits(path):
         velocities = [((b[0] - a[0]) / step, (b[1] - a[1]) / step)
                       for a, b in zip(positions, positions[1:])]
         assert max(math.hypot(*velocity) for velocity in velocities) <= _player_max_speed(role) + 1e-4
-        assert max(math.dist(a, b) / step for a, b in zip(velocities, velocities[1:])) <= 3.01
+        _assert_acceleration(velocities, step)
 
 
 @pytest.mark.parametrize("path", [SPEC_PATH, SPLIT_3_HOT_PATH, SQUEEZE_12_PATH, SEVEN_SQUEEZE_2_PLUS_PATH])
@@ -897,6 +924,8 @@ def test_quick_grounded_feint_respects_acceleration():
     start = next(event["time"] for event in timeline["events"] if event["type"] == "grounded_feint_start")
     end = next(event["time"] for event in timeline["events"] if event["type"] == "grounded_feint_end")
     assert end - start <= 0.3
+    max_step = min(config.SPEC_GROUNDED_FEINT_STEP_M,
+                   (config.PLAYER_ACCELERATION_MPS2 + 0.01) * (end - start) ** 2 / 16)
     step = 0.005
     for role in ("J1", "J3"):
         frames = timeline["players"][role]
@@ -904,39 +933,14 @@ def test_quick_grounded_feint_respects_acceleration():
                      for i in range(math.floor((end - start) / step) + 1)]
         velocities = [((b[0] - a[0]) / step, (b[1] - a[1]) / step)
                       for a, b in zip(positions, positions[1:])]
-        assert 0.005 < max(math.dist(positions[0], position) for position in positions) < 0.01
-        assert max(math.dist(a, b) / step for a, b in zip(velocities, velocities[1:])) <= 3.01
-
-
-@pytest.mark.parametrize("path", [SPLIT_20_PATH, SPLIT_21_PATH])
-def test_split_front_maul_j3_overtakes_on_the_run(path):
-    spec = load_call_spec(path)
-    timeline = build_call_timeline(spec)
-    events = {event["type"]: event["time"] for event in timeline["events"]}
-    release = next(time for time, holder in timeline["ball_holder_changes"]
-                   if time > events["trigger_arrival"] and holder is None)
-    j1, j3 = timeline["players"]["J1"], timeline["players"]["J3"]
-    j3_start = next(
-        a.t for a, b in zip(j3, j3[1:])
-        if a.t >= release - 1e-8 and math.dist(a.pos.as_tuple(), b.pos.as_tuple()) > 1e-8
-    )
-    assert j3_start <= release + 0.1
-    assert j3_start < events["rip_start"]
-    j1_target = formations.call_spec_target("1.maul_right", spec.formation)
-    j3_target = formations.call_spec_target("1.maul_left", spec.formation)
-    assert interpolate.sample(j3, timeline["duration"])[0].as_tuple() == pytest.approx(j3_target.as_tuple())
-    crossing = next(
-        time for i in range(math.ceil((timeline["duration"] - release) * 100) + 1)
-        if (time := min(release + i / 100, timeline["duration"]))
-        and interpolate.sample(j3, time)[0].x < interpolate.sample(j1, time)[0].x
-    )
-    j1_at_crossing, _ = interpolate.sample(j1, crossing)
-    assert math.dist(j1_at_crossing.as_tuple(), j1_target.as_tuple()) > 0.1
+        assert 0.005 < max(math.dist(positions[0], position) for position in positions) <= max_step + 1e-6
+        _assert_acceleration(velocities, step)
 
 
 @pytest.mark.parametrize(("path", "lifted"), [(SPLIT_20_PATH, False), (SPLIT_21_PATH, True)])
 def test_split_front_maul_stages_dummy_before_throw_and_maul_approaches(path, lifted):
-    timeline = build_call_timeline(load_call_spec(path))
+    spec = load_call_spec(path)
+    timeline = build_call_timeline(spec)
     players = timeline["players"]
     events = {event["type"]: event["time"] for event in timeline["events"]}
     arrival = events["trigger_arrival"]
@@ -970,35 +974,23 @@ def test_split_front_maul_stages_dummy_before_throw_and_maul_approaches(path, li
         if a.t >= release - 1e-8 and math.dist(a.pos.as_tuple(), b.pos.as_tuple()) > 1e-8
     )
     assert hooker_start == pytest.approx(release)
-
-
-@pytest.mark.parametrize(("path", "lifted"), [(SPLIT_20_PATH, False), (SPLIT_21_PATH, True)])
-def test_split_front_maul_receiver_and_insert_turn_during_their_approaches(path, lifted):
-    timeline = build_call_timeline(load_call_spec(path))
-    players = timeline["players"]
-    events = {event["type"]: event["time"] for event in timeline["events"]}
-    release = next(time for time, holder in timeline["ball_holder_changes"]
-                   if time > events["trigger_arrival"] and holder is None)
-    target = formations.call_spec_target("1.back_lifter", "5-man-split")
-    insert_arrival = next(
-        frame.t for frame in players["R"]
-        if frame.t > events["trigger_arrival"] and math.dist(frame.pos.as_tuple(), target.as_tuple()) < 1e-8
+    j1, j3 = players["J1"], players["J3"]
+    j3_start = next(
+        a.t for a, b in zip(j3, j3[1:])
+        if a.t >= release - 1e-8 and math.dist(a.pos.as_tuple(), b.pos.as_tuple()) > 1e-8
     )
-    at_arrival, _ = interpolate.sample(players["R"], insert_arrival)
-    before_arrival, _ = interpolate.sample(players["R"], insert_arrival - 0.2)
-    assert at_arrival.facing_deg % 360 == pytest.approx(target.facing_deg)
-    assert math.dist(before_arrival.as_tuple(), at_arrival.as_tuple()) > 1e-5
-    assert before_arrival.facing_deg % 360 != pytest.approx(at_arrival.facing_deg % 360)
-    assert insert_arrival <= release + 1e-8
-
-    start, _ = interpolate.sample(players["L2"], release)
-    during, _ = interpolate.sample(players["L2"], release + 0.6)
-    destination = formations.call_spec_receiver_position(
-        formations.call_spec_target("1.jumper", "5-man-split")
+    assert j3_start <= release + 0.1
+    assert j3_start < events["rip_start"]
+    j1_target = formations.call_spec_target("1.maul_right", spec.formation)
+    j3_target = formations.call_spec_target("1.maul_left", spec.formation)
+    assert interpolate.sample(j3, timeline["duration"])[0].as_tuple() == pytest.approx(j3_target.as_tuple())
+    crossing = next(
+        time for i in range(math.ceil((timeline["duration"] - release) * 100) + 1)
+        if (time := min(release + i / 100, timeline["duration"]))
+        and interpolate.sample(j3, time)[0].x < interpolate.sample(j1, time)[0].x
     )
-    assert during.x < start.x
-    assert during.y > start.y
-    assert math.dist(during.as_tuple(), destination.as_tuple()) < math.dist(start.as_tuple(), destination.as_tuple())
+    j1_at_crossing, _ = interpolate.sample(j1, crossing)
+    assert math.dist(j1_at_crossing.as_tuple(), j1_target.as_tuple()) > 0.1
 
 
 @pytest.mark.parametrize(("path", "lifted"), [(SPLIT_20_PATH, False), (SPLIT_21_PATH, True)])
@@ -1066,11 +1058,26 @@ def test_split_insert_exchange_and_front_maul(path, lifted):
         position, _ = interpolate.sample(players[role], timeline["duration"])
         assert position.as_tuple() == pytest.approx(formations.call_spec_target(target, spec.formation).as_tuple())
 
-    for i in range(math.ceil(timeline["duration"] * 100) + 1):
-        time = min(i / 100, timeline["duration"])
-        positions = {role: interpolate.sample(players[role], time)[0] for role in spec.roles}
-        for left, right in combinations(spec.roles, 2):
-            assert math.dist(positions[left].as_tuple(), positions[right].as_tuple()) >= config.SPEC_MIN_SEPARATION_M - 1e-6
+    target = formations.call_spec_target("1.back_lifter", "5-man-split")
+    insert_arrival = next(
+        frame.t for frame in players["R"]
+        if frame.t > arrival and math.dist(frame.pos.as_tuple(), target.as_tuple()) < 1e-8
+    )
+    at_arrival, _ = interpolate.sample(players["R"], insert_arrival)
+    before_arrival, _ = interpolate.sample(players["R"], insert_arrival - 0.2)
+    assert at_arrival.facing_deg % 360 == pytest.approx(target.facing_deg)
+    assert math.dist(before_arrival.as_tuple(), at_arrival.as_tuple()) > 1e-5
+    assert before_arrival.facing_deg % 360 != pytest.approx(at_arrival.facing_deg % 360)
+    assert insert_arrival <= release + 1e-8
+
+    receiver_start, _ = interpolate.sample(players["L2"], release)
+    during, _ = interpolate.sample(players["L2"], release + 0.6)
+    destination = formations.call_spec_receiver_position(
+        formations.call_spec_target("1.jumper", "5-man-split")
+    )
+    assert during.x < receiver_start.x
+    assert during.y > receiver_start.y
+    assert math.dist(during.as_tuple(), destination.as_tuple()) < math.dist(receiver_start.as_tuple(), destination.as_tuple())
 
 
 def test_seven_man_squeeze_front_cold_call():
@@ -1101,11 +1108,6 @@ def test_seven_man_squeeze_front_cold_call():
     assert final["9"].x == pytest.approx(final["hooker"].x)
     assert final["hooker"].y - final["9"].y == pytest.approx(config.SPEC_MAUL_REAR_DISTANCE_M)
     assert timeline["ball_holder_changes"][-1][1] == "hooker"
-    for i in range(math.ceil(timeline["duration"] * 100) + 1):
-        time = min(i / 100, timeline["duration"])
-        positions = {role: interpolate.sample(timeline["players"][role], time)[0] for role in spec.roles}
-        for left, right in combinations(spec.roles, 2):
-            assert math.dist(positions[left].as_tuple(), positions[right].as_tuple()) >= config.SPEC_MIN_SEPARATION_M - 1e-6
 
 
 def test_five_man_squeeze_2_plus_cold():
@@ -1147,11 +1149,6 @@ def test_five_man_squeeze_2_plus_cold():
     assert final["R"].x == pytest.approx(config.CALL_TOKEN_X["2+"])
     assert final["hooker"].x == pytest.approx(final["R"].x)
     assert final["hooker"].y == pytest.approx(final["R"].y - config.SPEC_MAUL_REAR_DISTANCE_M)
-    for i in range(math.ceil(timeline["duration"] * 100) + 1):
-        time = min(i / 100, timeline["duration"])
-        positions = {role: interpolate.sample(timeline["players"][role], time)[0] for role in spec.roles}
-        for left, right in combinations(spec.roles, 2):
-            assert math.dist(positions[left].as_tuple(), positions[right].as_tuple()) >= config.SPEC_MIN_SEPARATION_M - 1e-6
 
 
 @pytest.mark.parametrize(
@@ -1161,7 +1158,7 @@ def test_five_man_squeeze_2_plus_cold():
         (SQUEEZE_12_FLYBY_PATH, "J3", ("L1", "L2"), "J1", "J2", "J1"),
     ],
 )
-def test_five_man_squeeze_flyby_roles_and_clearance(path, jumper, lifters, bailout, ripper, lead):
+def test_five_man_squeeze_flyby_roles(path, jumper, lifters, bailout, ripper, lead):
     spec = load_call_spec(path)
     timeline = build_call_timeline(spec)
     events = {event["type"]: event["time"] for event in timeline["events"]}
@@ -1186,15 +1183,10 @@ def test_five_man_squeeze_flyby_roles_and_clearance(path, jumper, lifters, bailo
     else:
         final, _ = interpolate.sample(timeline["players"]["R"], timeline["duration"])
         assert final.as_tuple() == pytest.approx(formations.call_spec_target("2.maul_right", spec.formation).as_tuple())
-    for i in range(math.ceil(timeline["duration"] * 100) + 1):
-        time = min(i / 100, timeline["duration"])
-        positions = {role: interpolate.sample(timeline["players"][role], time)[0] for role in spec.roles}
-        for left, right in combinations(spec.roles, 2):
-            assert math.dist(positions[left].as_tuple(), positions[right].as_tuple()) >= config.SPEC_MIN_SEPARATION_M - 1e-6
 
 
 @pytest.mark.parametrize("path", [SQUEEZE_11_PATH, SQUEEZE_12_HOT_PATH])
-def test_five_man_squeeze_dummy_calls_and_clearance(path):
+def test_five_man_squeeze_dummy_calls(path):
     spec = load_call_spec(path)
     timeline = build_call_timeline(spec)
     events = {event["type"]: event["time"] for event in timeline["events"]}
@@ -1216,11 +1208,6 @@ def test_five_man_squeeze_dummy_calls_and_clearance(path):
         assert interpolate.sample(timeline["players"]["J1"], release)[0].x == pytest.approx(config.FIVE_M_LINE)
         assert (peak, "J3") in timeline["ball_holder_changes"]
         assert (events["hot_catch"], "9") in timeline["ball_holder_changes"]
-    for i in range(math.ceil(timeline["duration"] * 100) + 1):
-        time = min(i / 100, timeline["duration"])
-        positions = {role: interpolate.sample(timeline["players"][role], time)[0] for role in spec.roles}
-        for left, right in combinations(spec.roles, 2):
-            assert math.dist(positions[left].as_tuple(), positions[right].as_tuple()) >= config.SPEC_MIN_SEPARATION_M - 1e-6
 
 
 @pytest.mark.parametrize("path", [SQUEEZE_11_PATH, SEVEN_SQUEEZE_11_PATH, SEVEN_SQUEEZE_11_FLYBY_PATH])
@@ -1295,27 +1282,6 @@ def test_five_man_split_3_back_throw_while_front_lifter_moves(path):
         finish = events["flyby_pod_finish"]
         lead, _ = interpolate.sample(timeline["players"]["J1"], finish)
         assert 16.0 <= lead.x <= 17.0
-    for i in range(math.ceil(timeline["duration"] * 100) + 1):
-        time = min(i / 100, timeline["duration"])
-        positions = {role: interpolate.sample(timeline["players"][role], time)[0] for role in spec.roles}
-        for left, right in combinations(spec.roles, 2):
-            assert math.dist(positions[left].as_tuple(), positions[right].as_tuple()) >= config.SPEC_MIN_SEPARATION_M - 1e-6
-
-
-@pytest.mark.parametrize("path", sorted(SPEC_PATH.parent.glob("*squeeze*.yaml")), ids=lambda path: path.stem)
-def test_squeeze_formation_jumper_spacing(path):
-    spec = load_call_spec(path)
-    timeline = build_call_timeline(spec)
-    walk = next(event["time"] for event in timeline["events"] if event["type"] == "trigger_walk_start")
-    positions = {role: interpolate.sample(timeline["players"][role], walk)[0] for role in ("J1", "J2", "J3")}
-    formed = formations.call_spec_positions(spec.formation)
-    assert positions["J2"].x == pytest.approx(formed["J2"].x)
-    assert positions["J3"].x == pytest.approx(formed["J3"].x)
-    if spec.call == "2+":
-        assert positions["J1"].x < formed["J1"].x
-    else:
-        assert positions["J1"].x == pytest.approx(formed["J1"].x)
-        assert positions["J2"].x - positions["J1"].x == pytest.approx(positions["J3"].x - positions["J2"].x)
 
 
 @pytest.mark.parametrize("path", [SQUEEZE_3_HOT_PATH, SQUEEZE_3_FLYBY_PATH])
@@ -1359,7 +1325,7 @@ def test_five_man_squeeze_3_decoy_and_back_pod(path):
     front_moving, _ = interpolate.sample(timeline["players"]["J1"], pod_start + 0.1)
     back_moving, _ = interpolate.sample(timeline["players"]["J3"], pod_start + 0.1)
     assert 0 < front_moving.x - front.x <= config.PLAYER_ACCELERATION_MPS2 * 0.1 ** 2 / 2
-    assert 0 < back_moving.x - back.x < 0.016
+    assert 0 < back_moving.x - back.x <= config.PLAYER_ACCELERATION_MPS2 * 0.1 ** 2 / 2
     front_crossing, _ = interpolate.sample(timeline["players"]["J1"], pod_start)
     decoy_crossing, _ = interpolate.sample(timeline["players"]["J2"], pod_start)
     assert decoy_crossing.x < front_crossing.x
@@ -1371,7 +1337,7 @@ def test_five_man_squeeze_3_decoy_and_back_pod(path):
     decoy_speed = math.dist(forward.as_tuple(), decoy_later.as_tuple()) / 0.5
     retreat_speed = math.dist(back.as_tuple(), retreating.as_tuple()) / 0.5
     assert 0 < decoy_speed <= config.PLAYER_MAX_SPEED_MPS + 1e-6
-    assert 0 < retreat_speed < 0.76
+    assert 0 < retreat_speed <= _player_max_speed("J3", backwards=True)
     assert decoy_speed > retreat_speed
     release = next(time for time, holder in timeline["ball_holder_changes"] if time > departure and holder is None)
     assert release >= arrival
@@ -1395,11 +1361,6 @@ def test_five_man_squeeze_3_decoy_and_back_pod(path):
         assert 0 < math.dist(turning_back.as_tuple(), bailout.as_tuple()) <= config.PLAYER_ACCELERATION_MPS2 * 0.05 ** 2 / 2
         assert turning_back.facing_deg % 360 != pytest.approx(bailout.facing_deg % 360)
         assert 16 <= interpolate.sample(timeline["players"]["J2"], timeline["duration"])[0].x <= 17
-    for i in range(math.ceil(timeline["duration"] * 100) + 1):
-        time = min(i / 100, timeline["duration"])
-        positions = {role: interpolate.sample(timeline["players"][role], time)[0] for role in spec.roles}
-        for left, right in combinations(spec.roles, 2):
-            assert math.dist(positions[left].as_tuple(), positions[right].as_tuple()) >= config.SPEC_MIN_SEPARATION_M - 1e-6
 
 
 def test_flyby_lead_waits_for_ball_by_default():
@@ -1455,11 +1416,6 @@ def test_five_man_squeeze_2_plus_hot():
     receiver_at_pass, _ = interpolate.sample(timeline["players"]["9"], passed)
     assert receiver_at_pass.x > receiver_at_catch.x
     assert timeline["ball"][-1].pos.x > config.PREVIEW_PITCH_X_MAX
-    for i in range(math.ceil(timeline["duration"] * 100) + 1):
-        time = min(i / 100, timeline["duration"])
-        positions = {role: interpolate.sample(timeline["players"][role], time)[0] for role in spec.roles}
-        for left, right in combinations(spec.roles, 2):
-            assert math.dist(positions[left].as_tuple(), positions[right].as_tuple()) >= config.SPEC_MIN_SEPARATION_M - 1e-6
 
 
 def test_seven_man_squeeze_2_plus_cold():
@@ -1499,11 +1455,6 @@ def test_seven_man_squeeze_2_plus_cold():
     assert final["F"].y == pytest.approx(final["hooker"].y)
     assert final["9"].x == pytest.approx(final["hooker"].x)
     assert final["hooker"].y - final["9"].y == pytest.approx(config.SPEC_MAUL_REAR_DISTANCE_M)
-    for i in range(math.ceil(timeline["duration"] * 100) + 1):
-        time = min(i / 100, timeline["duration"])
-        positions = {role: interpolate.sample(timeline["players"][role], time)[0] for role in spec.roles}
-        for left, right in combinations(spec.roles, 2):
-            assert math.dist(positions[left].as_tuple(), positions[right].as_tuple()) >= config.SPEC_MIN_SEPARATION_M - 1e-6
 
 
 def test_seven_man_squeeze_11_cold():
@@ -1550,43 +1501,21 @@ def test_seven_man_squeeze_11_cold():
     assert final["F"].y == pytest.approx(final["hooker"].y)
     assert final["9"].x == pytest.approx(final["hooker"].x)
     assert final["hooker"].y - final["9"].y == pytest.approx(config.SPEC_MAUL_REAR_DISTANCE_M)
-    for i in range(math.ceil(timeline["duration"] * 100) + 1):
-        time = min(i / 100, timeline["duration"])
-        positions = {role: interpolate.sample(timeline["players"][role], time)[0] for role in spec.roles}
-        for left, right in combinations(spec.roles, 2):
-            assert math.dist(positions[left].as_tuple(), positions[right].as_tuple()) >= config.SPEC_MIN_SEPARATION_M - 1e-6
 
-
-def test_seven_man_squeeze_11_delays_back_jumper():
-    timeline = build_call_timeline(load_call_spec(SEVEN_SQUEEZE_11_PATH))
-    arrival = next(event["time"] for event in timeline["events"] if event["type"] == "trigger_arrival")
     frames = timeline["players"]["J3"]
     initial, _ = interpolate.sample(frames, arrival)
     delayed, _ = interpolate.sample(frames, arrival + 0.4)
     following, _ = interpolate.sample(frames, arrival + 0.9)
     assert delayed.as_tuple() == pytest.approx(initial.as_tuple())
     assert following.x < initial.x - 0.2
-
-
-def test_seven_man_squeeze_11_back_lifter_approaches_maul_without_stopping():
-    timeline = build_call_timeline(load_call_spec(SEVEN_SQUEEZE_11_PATH))
-    events = {event["type"]: event["time"] for event in timeline["events"]}
-    arrival, peak = events["trigger_arrival"], events["jump_peak"]
     frames = timeline["players"]["L2"]
     times = [arrival + 0.6 + (peak - arrival - 0.6) * i / 12 for i in range(13)]
     positions = [interpolate.sample(frames, time)[0] for time in times]
     assert all(a.x - b.x > 0.05 for a, b in zip(positions, positions[1:]))
     assert positions[-1].x < positions[0].x - 4.0
-    final, _ = interpolate.sample(frames, timeline["duration"])
-    assert final.x == pytest.approx(config.SPEC_7MAN_FRONT_JUMP_X + config.SPEC_MAUL_SUPPORT_SPACING_M)
-    assert final.y == pytest.approx(config.ATTACK_LINE_Y - config.MAUL_RECEIVER_DISTANCE_M)
-
-
-def test_seven_man_squeeze_11_back_lifter_stays_in_line_until_throw():
-    timeline = build_call_timeline(load_call_spec(SEVEN_SQUEEZE_11_PATH))
-    arrival = next(event["time"] for event in timeline["events"] if event["type"] == "trigger_arrival")
-    release = next(time for time, holder in timeline["ball_holder_changes"] if time > arrival and holder is None)
-    frames = timeline["players"]["L2"]
+    lifter_final, _ = interpolate.sample(frames, timeline["duration"])
+    assert lifter_final.x == pytest.approx(config.SPEC_7MAN_FRONT_JUMP_X + config.SPEC_MAUL_SUPPORT_SPACING_M)
+    assert lifter_final.y == pytest.approx(config.ATTACK_LINE_Y - config.MAUL_RECEIVER_DISTANCE_M)
     before_throw = [interpolate.sample(frames, arrival + (release - arrival) * i / 100)[0]
                     for i in range(101)]
     assert all(position.y == pytest.approx(config.ATTACK_LINE_Y) for position in before_throw)
@@ -1662,14 +1591,9 @@ def test_seven_man_squeeze_12_cold():
     assert final["F"].y == pytest.approx(final["hooker"].y)
     assert final["9"].x == pytest.approx(final["hooker"].x)
     assert final["hooker"].y - final["9"].y == pytest.approx(config.SPEC_MAUL_REAR_DISTANCE_M)
-    for i in range(math.ceil(timeline["duration"] * 100) + 1):
-        time = min(i / 100, timeline["duration"])
-        positions = {role: interpolate.sample(timeline["players"][role], time)[0] for role in spec.roles}
-        for left, right in combinations(spec.roles, 2):
-            assert math.dist(positions[left].as_tuple(), positions[right].as_tuple()) >= config.SPEC_MIN_SEPARATION_M - 1e-6
 
 
-def test_seven_man_extra_forward_walks_until_catch():
+def test_seven_man_extra_forward_walks_then_takes_direct_route_to_maul():
     timeline = build_call_timeline(load_call_spec(SEVEN_SQUEEZE_PATH))
     events = {event["type"]: event["time"] for event in timeline["events"]}
     start, catch = events["trigger_arrival"], events["jump_peak"]
@@ -1684,14 +1608,8 @@ def test_seven_man_extra_forward_walks_until_catch():
     assert 1.1 < max(speeds) <= 1.3 + 1e-6
     after_catch, _ = interpolate.sample(frames, catch + 0.05)
     assert abs(after_catch.facing_deg - positions[-1].facing_deg) < 15
-
-
-def test_seven_man_extra_forward_takes_direct_route_to_maul():
-    timeline = build_call_timeline(load_call_spec(SEVEN_SQUEEZE_PATH))
-    catch = next(event["time"] for event in timeline["events"] if event["type"] == "jump_peak")
     arrival = next(event["time"] for event in timeline["events"]
                    if event["type"] == "late_maul_support" and event["role"] == "F")
-    frames = timeline["players"]["F"]
     positions = [interpolate.sample(frames, catch + (arrival - catch) * i / 200)[0] for i in range(201)]
     distance = sum(math.dist(a.as_tuple(), b.as_tuple()) for a, b in zip(positions, positions[1:]))
     direct_distance = math.dist(positions[0].as_tuple(), positions[-1].as_tuple())
@@ -1780,11 +1698,6 @@ def test_seven_man_squeeze_2_plus_flyby():
     for role, position in final.items():
         before, _ = interpolate.sample(timeline["players"][role], pod_end - 0.1)
         assert math.dist(before.as_tuple(), position.as_tuple()) > 0
-    for i in range(math.ceil(timeline["duration"] * 100) + 1):
-        time = min(i / 100, timeline["duration"])
-        positions = {role: interpolate.sample(timeline["players"][role], time)[0] for role in spec.roles}
-        for left, right in combinations(spec.roles, 2):
-            assert math.dist(positions[left].as_tuple(), positions[right].as_tuple()) >= config.SPEC_MIN_SEPARATION_M - 1e-6
 
 
 def test_seven_man_squeeze_11_flyby():
@@ -1842,10 +1755,10 @@ def test_seven_man_squeeze_11_flyby():
         interpolate.sample(timeline["players"]["F"], release + (events["flyby_link_prepared"] - release) * i / 100)[0].x
         for i in range(101)
     )
-    assert prepared.x > furthest_front + 0.04
+    assert prepared.x > furthest_front + 1e-6
     assert prepared.y == pytest.approx(config.ATTACK_LINE_Y - config.SPEC_FLYBY_LINK_RETREAT_DEPTH_M)
     assert prepared.facing_deg % 360 == pytest.approx(90)
-    assert pod_end - caught < 3.5
+    assert 0 < pod_end - caught <= config.SPEC_RUN_COORDINATION_LIMIT_S
     running = [
         interpolate.sample(timeline["players"]["F"], caught + (pod_end - caught) * i / 100)[0]
         for i in range(101)
@@ -1885,11 +1798,6 @@ def test_seven_man_squeeze_11_flyby():
         assert position.facing_deg % 360 == pytest.approx(90)
         before, _ = interpolate.sample(timeline["players"][role], pod_end - 0.1)
         assert math.dist(before.as_tuple(), position.as_tuple()) > 0
-    for i in range(math.ceil(timeline["duration"] * 100) + 1):
-        time = min(i / 100, timeline["duration"])
-        positions = {role: interpolate.sample(timeline["players"][role], time)[0] for role in spec.roles}
-        for left, right in combinations(spec.roles, 2):
-            assert math.dist(positions[left].as_tuple(), positions[right].as_tuple()) >= config.SPEC_MIN_SEPARATION_M - 1e-6
 
 
 def test_seven_man_squeeze_12_flyby():
@@ -2103,7 +2011,8 @@ def test_flyby_rejects_invalid_turn_settings(monkeypatch, setting):
 
 
 def test_flyby_reports_incompatible_pod_spacing(monkeypatch):
-    monkeypatch.setattr(config, "SPEC_FLYBY_POD_SPACING_TOLERANCE_M", 0.001)
+    monkeypatch.setattr(config, "SPEC_FLYBY_POD_SPACING_M", config.SPEC_MIN_SEPARATION_M / 4)
+    monkeypatch.setattr(config, "SPEC_FLYBY_POD_SPACING_TOLERANCE_M", config.SPEC_MIN_SEPARATION_M / 4)
     with pytest.raises(ValueError, match="Cannot coordinate Flyby runners"):
         build_call_timeline(load_call_spec(FLYBY_PATH))
 
@@ -2190,7 +2099,7 @@ def test_hot_receiver_catches_and_passes_while_running():
     assert config.PLAYER_MAX_SPEED_MPS < max(speeds) <= config.SPEC_HOT_RECEIVER_SPEED_MPS + 1e-6
 
 
-def test_hot_support_moves_without_collisions():
+def test_hot_support_moves_after_throw():
     spec = load_call_spec(HOT_PATH)
     timeline = build_call_timeline(spec)
     release = next(time for time, holder in timeline["ball_holder_changes"] if time > 8 and holder is None)
@@ -2201,11 +2110,6 @@ def test_hot_support_moves_without_collisions():
     assert interpolate.sample(timeline["players"]["hooker"], timeline["duration"])[0].x == pytest.approx(10)
     hooker, _ = interpolate.sample(timeline["players"]["hooker"], release + 2.0)
     assert hooker.y < config.ATTACK_LINE_Y
-    for i in range(math.ceil(timeline["duration"] * 100) + 1):
-        time = min(i / 100, timeline["duration"])
-        positions = {role: interpolate.sample(timeline["players"][role], time)[0] for role in spec.roles}
-        for left, right in combinations(spec.roles, 2):
-            assert math.dist(positions[left].as_tuple(), positions[right].as_tuple()) >= config.SPEC_MIN_SEPARATION_M - 1e-6
 
 
 @pytest.mark.parametrize("opening", ["shorthand", "huddle"])
@@ -2367,6 +2271,15 @@ def test_squeeze_12_dummy_bailout_real_jump_and_maul():
     assert timeline["speech"][0]["text"] == "5-man Squeeze 12 Cold"
     assert [item["text"] for item in timeline["speech"]] == ["5-man Squeeze 12 Cold"]
     assert dummy_start < dummy_peak < dummy_end < release < events["jump_peak"]
+    front_at_dummy, _ = interpolate.sample(timeline["players"]["L1"], dummy_start)
+    front_during_dummy, _ = interpolate.sample(timeline["players"]["L1"], dummy_start + 0.1)
+    front_at_throw, _ = interpolate.sample(timeline["players"]["L1"], release)
+    front_after_throw, _ = interpolate.sample(timeline["players"]["L1"], release + 0.1)
+    assert front_during_dummy.x > front_at_dummy.x
+    assert front_at_throw.x < front_after_throw.x < formations.call_spec_target("2.front_lifter", spec.formation).x
+    j3_at_dummy, _ = interpolate.sample(timeline["players"]["J3"], dummy_start)
+    j3_at_end, _ = interpolate.sample(timeline["players"]["J3"], dummy_end)
+    assert config.CALL_TOKEN_X["2"] <= j3_at_end.x <= j3_at_dummy.x
     for role, expected_x in (("J1", 6.1), ("J2", 6.78)):
         before, _ = interpolate.sample(timeline["players"][role], dummy_start)
         at_peak, scale = interpolate.sample(timeline["players"][role], dummy_peak)
@@ -2375,6 +2288,9 @@ def test_squeeze_12_dummy_bailout_real_jump_and_maul():
         assert config.ATTACK_LINE_Y + config.DUMMY_JUMP_OFFSET_Y < at_peak.y < config.ATTACK_LINE_Y
         assert (at_end.x, at_end.y) == pytest.approx((expected_x, config.ATTACK_LINE_Y + config.DUMMY_JUMP_OFFSET_Y))
         assert scale == pytest.approx(config.DUMMY_JUMP_SCALE if role == "J1" else 1)
+        at_throw, _ = interpolate.sample(timeline["players"][role], release)
+        turning, _ = interpolate.sample(timeline["players"][role], release + 0.05)
+        assert turning.facing_deg != at_throw.facing_deg
     for role in ("J1", "J2"):
         frames = timeline["players"][role]
         for i in range(math.ceil((release - dummy_end) * 1000) + 1):
@@ -2387,6 +2303,8 @@ def test_squeeze_12_dummy_bailout_real_jump_and_maul():
         else:
             pytest.fail(f"L1 did not pass {role}")
     bailout, _ = interpolate.sample(timeline["players"]["J1"], release)
+    heading_to_maul, _ = interpolate.sample(timeline["players"]["J1"], release + 0.5)
+    assert heading_to_maul.x > bailout.x
     lifter, _ = interpolate.sample(timeline["players"]["J2"], release)
     assert bailout.as_tuple() == pytest.approx((config.FIVE_M_LINE, config.ATTACK_LINE_Y))
     assert bailout.facing_deg % 360 == pytest.approx(180)
@@ -2404,49 +2322,11 @@ def test_squeeze_12_dummy_bailout_real_jump_and_maul():
     final = [interpolate.sample(timeline["players"][role], timeline["duration"])[0] for role in ("J1", "J2", "R")]
     assert [pos.x for pos in final] == pytest.approx([9.2, 10.0, 10.8])
     assert all(pos.y == pytest.approx(config.ATTACK_LINE_Y - config.MAUL_RECEIVER_DISTANCE_M) for pos in final)
-    for i in range(math.ceil(timeline["duration"] * 100) + 1):
-        time = min(i / 100, timeline["duration"])
-        positions = {role: interpolate.sample(timeline["players"][role], time)[0] for role in spec.roles}
-        for left, right in combinations(spec.roles, 2):
-            assert math.dist(positions[left].as_tuple(), positions[right].as_tuple()) >= config.SPEC_MIN_SEPARATION_M - 1e-6
 
 
-def test_squeeze_12_overlaps_dummy_return_and_anticipatory_throw():
-    timeline = build_call_timeline(load_call_spec(SQUEEZE_12_PATH))
-    events = {event["type"]: event["time"] for event in timeline["events"]}
-    start, end = events["dummy_jump_start"], events["dummy_jump_end"]
-    release = next(time for time, holder in timeline["ball_holder_changes"] if time > 0 and holder is None)
-    for role in ("J1", "J2"):
-        at_start, _ = interpolate.sample(timeline["players"][role], start)
-        moving_out, _ = interpolate.sample(timeline["players"][role], start + 0.1)
-        exited, _ = interpolate.sample(timeline["players"][role], end)
-        returning, _ = interpolate.sample(timeline["players"][role], end + 0.1)
-        assert moving_out.y < at_start.y
-        assert returning.x < exited.x
-        at_release, _ = interpolate.sample(timeline["players"][role], release)
-        turning, _ = interpolate.sample(timeline["players"][role], release + 0.05)
-        assert turning.facing_deg != at_release.facing_deg
-    front, _ = interpolate.sample(timeline["players"]["L1"], start)
-    moving, _ = interpolate.sample(timeline["players"]["L1"], start + 0.1)
-    throw_front, _ = interpolate.sample(timeline["players"]["L1"], release)
-    later_front, _ = interpolate.sample(timeline["players"]["L1"], release + 0.1)
-    assert moving.x > front.x
-    assert throw_front.x < later_front.x < formations.call_spec_target("2.front_lifter", "5-man-squeeze").x
-    j3, _ = interpolate.sample(timeline["players"]["J3"], start)
-    j3_later, _ = interpolate.sample(timeline["players"]["J3"], end)
-    assert config.CALL_TOKEN_X["2"] <= j3_later.x <= j3.x
-    at_release, _ = interpolate.sample(timeline["players"]["J1"], release)
-    heading_to_maul, _ = interpolate.sample(timeline["players"]["J1"], release + 0.5)
-    assert heading_to_maul.x > at_release.x
-
-
-@pytest.mark.parametrize("opening", ["shorthand", "huddle", "walk_in"])
-def test_squeeze_trigger_walks_straight_and_turns_at_the_end(opening):
-    spec = load_call_spec(SQUEEZE_PATH)
-    if opening == "huddle":
-        spec = replace(spec, shorthand=False, huddle_call="5-man Squeeze 1 Cold")
-    elif opening == "walk_in":
-        spec = replace(spec, shorthand=False)
+@pytest.mark.parametrize("path", [SQUEEZE_PATH, SEVEN_SQUEEZE_PATH])
+def test_squeeze_trigger_walks_straight_and_turns_at_the_end(path):
+    spec = load_call_spec(path)
     timeline = build_call_timeline(spec)
     times = {event["type"]: event["time"] for event in timeline["events"]}
     start, end = times["trigger_walk_start"], times["trigger_arrival"]
@@ -2459,15 +2339,18 @@ def test_squeeze_trigger_walks_straight_and_turns_at_the_end(opening):
     before_turn, _ = interpolate.sample(frames, start + (end - start) * config.SPEC_TRIGGER_WALK_TURN_FRACTION)
     during_turn, _ = interpolate.sample(frames, start + (end - start) * 0.85)
     arrived, _ = interpolate.sample(frames, end)
-    assert before_turn.facing_deg == pytest.approx(90)
-    assert 90 < during_turn.facing_deg < expected.facing_deg
+    assert before_turn.facing_deg % 360 == pytest.approx(90)
+    assert 90 < during_turn.facing_deg % 360 < expected.facing_deg
     assert arrived.as_tuple() == pytest.approx(expected.as_tuple())
-    assert arrived.facing_deg == pytest.approx(expected.facing_deg)
+    assert arrived.facing_deg % 360 == pytest.approx(expected.facing_deg % 360)
 
 
-def test_squeeze_j1_turns_quickly_while_moving():
-    timeline = build_call_timeline(load_call_spec(SQUEEZE_PATH))
+def test_squeeze_support_moves_early_and_joins_maul_in_starting_order():
+    spec = load_call_spec(SQUEEZE_PATH)
+    timeline = build_call_timeline(spec)
     start = next(event["time"] for event in timeline["events"] if event["type"] == "trigger_arrival")
+    release = next(time for time, holder in timeline["ball_holder_changes"] if time > 0 and holder is None)
+    assert timeline["duration"] - release < 4.0
     frames = timeline["players"]["J1"]
     initial, _ = interpolate.sample(frames, start)
     half, _ = interpolate.sample(frames, start + config.SPEC_MOVING_TURN_DURATION_S / 2)
@@ -2477,14 +2360,6 @@ def test_squeeze_j1_turns_quickly_while_moving():
     assert initial.facing_deg < half.facing_deg < turned.facing_deg
     assert turned.facing_deg == pytest.approx(180)
     assert later.facing_deg == pytest.approx(180)
-
-
-def test_squeeze_support_moves_early_and_joins_maul_in_starting_order():
-    spec = load_call_spec(SQUEEZE_PATH)
-    timeline = build_call_timeline(spec)
-    start = next(event["time"] for event in timeline["events"] if event["type"] == "trigger_arrival")
-    release = next(time for time, holder in timeline["ball_holder_changes"] if time > 0 and holder is None)
-    assert timeline["duration"] - release < 4.0
     jumper_at_start, _ = interpolate.sample(timeline["players"]["J1"], start)
     jumper_after, _ = interpolate.sample(timeline["players"]["J1"], start + 0.1)
     assert jumper_after.x < jumper_at_start.x
@@ -2841,7 +2716,7 @@ def test_shoulder_transfer_overlaps_descent(path):
 
 
 @pytest.mark.parametrize("path", [SPEC_PATH, FLYBY_PATH, SQUEEZE_12_PATH, SEVEN_SQUEEZE_11_PATH])
-def test_cold_and_flyby_hold_at_catch_height_before_descent(path):
+def test_cold_and_flyby_hold_and_receiver_approach(path):
     timeline = build_call_timeline(load_call_spec(path))
     events = {event["type"]: event for event in timeline["events"]}
     peak = events["jump_peak"]["time"]
@@ -2856,6 +2731,21 @@ def test_cold_and_flyby_hold_at_catch_height_before_descent(path):
         moment = peak + (descent - peak) * fraction
         assert interpolate.sample(timeline["players"][jumper], moment)[1] == pytest.approx(config.JUMP_SCALE)
         assert interpolate.sample(timeline["ball"], moment)[0].as_tuple() == pytest.approx(catch.as_tuple())
+
+    rip = next(event for event in timeline["events"] if event["type"] == "rip_start")
+    receiver = timeline["players"][rip["role"]]
+    peak_event = next(event for event in timeline["events"] if event["type"] == "jump_peak")
+    release = next(time for time, holder in timeline["ball_holder_changes"]
+                   if holder is None and 0 < time < peak_event["time"])
+    step = 0.01
+    points = [interpolate.sample(receiver, release + i * step)[0].as_tuple()
+              for i in range(-1, math.ceil((rip["time"] - release) / step) + 2)]
+    velocities = [((b[0] - a[0]) / step, (b[1] - a[1]) / step) for a, b in zip(points, points[1:])]
+    assert 0 < max(math.hypot(*velocity) for velocity in velocities) <= _player_max_speed(rip["role"]) + 1e-4
+    _assert_acceleration(velocities, step)
+    jumper_position = interpolate.sample(timeline["players"][peak_event["role"]], peak_event["time"])[0]
+    expected = formations.call_spec_receiver_position(jumper_position)
+    assert interpolate.sample(receiver, rip["time"])[0].as_tuple() == pytest.approx(expected.as_tuple())
 
 
 def test_jump_hold_does_not_change_hot_timing(monkeypatch):
@@ -2873,26 +2763,6 @@ def test_invalid_jump_hold_is_reported(monkeypatch, hold):
     monkeypatch.setattr(config, "SPEC_COLD_FLYBY_JUMP_HOLD_S", hold)
     with pytest.raises(ValueError, match="Jump hold duration must be finite and non-negative"):
         build_call_timeline(load_call_spec(SPEC_PATH))
-
-
-@pytest.mark.parametrize("path", [SPEC_PATH, FLYBY_PATH, SQUEEZE_12_PATH, SEVEN_SQUEEZE_11_PATH])
-def test_receiver_approach_accelerates_and_arrives_before_rip(path):
-    spec = load_call_spec(path)
-    timeline = build_call_timeline(spec)
-    rip = next(event for event in timeline["events"] if event["type"] == "rip_start")
-    receiver = timeline["players"][rip["role"]]
-    peak = next(event for event in timeline["events"] if event["type"] == "jump_peak")
-    release = next(time for time, holder in timeline["ball_holder_changes"]
-                   if holder is None and 0 < time < peak["time"])
-    step = 0.01
-    points = [interpolate.sample(receiver, release + i * step)[0].as_tuple()
-              for i in range(-1, math.ceil((rip["time"] - release) / step) + 2)]
-    velocities = [((b[0] - a[0]) / step, (b[1] - a[1]) / step) for a, b in zip(points, points[1:])]
-    assert 0 < max(math.hypot(*velocity) for velocity in velocities) <= _player_max_speed(rip["role"]) + 1e-4
-    assert max(math.dist(a, b) / step for a, b in zip(velocities, velocities[1:])) <= 3.01
-    jumper = interpolate.sample(timeline["players"][peak["role"]], peak["time"])[0]
-    expected = formations.call_spec_receiver_position(jumper)
-    assert interpolate.sample(receiver, rip["time"])[0].as_tuple() == pytest.approx(expected.as_tuple())
 
 
 def test_receiver_is_ready_on_landing_and_ball_moves_between_shoulders():

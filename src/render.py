@@ -11,7 +11,7 @@ from pygame import gfxdraw
 from PIL import Image
 
 from src import config
-from src.models import Team
+from src.models import BannerHighlight, Team
 
 
 pygame.font.init()
@@ -221,7 +221,9 @@ def _draw_gap_arrows(
         pygame.draw.polygon(surface, arrow_color, points)
 
 
-def build_banner_surface(width: int, summary: dict | None) -> pygame.Surface:
+def build_banner_surface(
+    width: int, summary: dict | None, highlights: tuple[BannerHighlight, ...] = (),
+) -> pygame.Surface:
     height = max(1, int(config.BANNER_HEIGHT_PX))
     surface = pygame.Surface((width, height), pygame.SRCALPHA)
     surface.fill(pygame.Color(config.BANNER_BG_COLOR))
@@ -322,6 +324,31 @@ def build_banner_surface(width: int, summary: dict | None) -> pygame.Surface:
         value_surface = section["font"].render(section["value"], True, pygame.Color(config.BANNER_VALUE_COLOR))
         value_rect = value_surface.get_rect(left=section_left, y=value_y)
         surface.blit(value_surface, value_rect)
+
+        for highlight in highlights:
+            if highlight.section != section["title"].lower():
+                continue
+            text = section["value"]
+            start, end, _ = slice(highlight.text_start, highlight.text_end).indices(len(text))
+            if start >= end:
+                raise ValueError(f"Invalid banner highlight range for {section['title']}: {highlight}")
+            color = config.BANNER_HIGHLIGHT_COLOR
+            if highlight.section == "play":
+                color = config.BANNER_PLAY_HIGHLIGHT_COLORS.get(text.lower())
+                if color is None:
+                    raise ValueError(f"No banner highlight colour for play {text!r}")
+            outline = config.BANNER_HIGHLIGHT_OUTLINE_PX
+            if outline < 0:
+                raise ValueError("Banner highlight outline width cannot be negative")
+            font = section["font"]
+            fragment = text[start:end]
+            x = section_left + font.size(text[:start])[0]
+            border = font.render(fragment, True, pygame.Color(config.BANNER_HIGHLIGHT_OUTLINE_COLOR))
+            for dx in range(-outline, outline + 1):
+                for dy in range(-outline, outline + 1):
+                    if dx * dx + dy * dy <= outline * outline:
+                        surface.blit(border, (x + dx, value_y + dy))
+            surface.blit(font.render(fragment, True, pygame.Color(color)), (x, value_y))
 
         cursor_x = section_right
 

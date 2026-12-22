@@ -42,7 +42,7 @@ or acceleration tests merely to make a preview pass.
 | `FRONT_ROW_MAX_SPEED_MPS` | 4 | Hard maximum for L1/L2/hooker |
 | `LOOSE_FORWARD_MAX_SPEED_MPS` | 5 | Hard maximum for J1/J2/J3/R/F |
 | `SCRUM_HALF_MAX_SPEED_MPS` | 6 | Hard maximum for 9 |
-| `PLAYER_ACCELERATION_MPS2` | 3 | Acceleration and braking limit |
+| `PLAYER_ACCELERATION_MPS2` | 4 | Acceleration and braking limit |
 | `PLAYER_BACKWARDS_SPEED_FRACTION` | 0.6 | Backward cap as a fraction of the role's forward cap |
 | `TURN_STEP_DEFAULT_DURATION_S` | 0.35 | Default stationary turn duration |
 | `SPEC_MOVING_TURN_DURATION_S` | 0.4 | Moving turn duration |
@@ -207,6 +207,9 @@ legacy constants, **not active tuning controls** for the current timeline.
 | `TEAM_COLORS` | Red jumpers, blue lifters, black defence | Player group colours |
 | `PREVIEW_SPEECH_*` | See configuration | Bubble padding, gap and layout |
 | `BANNER_*` | See configuration | Banner size, colours, fonts, sections and arrows |
+| `BANNER_HIGHLIGHT_COLOR`, `BANNER_PLAY_HIGHLIGHT_COLORS` | Red; Hot red, Cold blue, Flyby purple | Active text colours |
+| `BANNER_HIGHLIGHT_OUTLINE_COLOR`, `BANNER_HIGHLIGHT_OUTLINE_PX` | White, 2 | Outline around active text |
+| `BANNER_HIGHLIGHT_DURATION_S` | 1 | Minimum duration for a formation or dummy/staging highlight; duration of throw and play highlights |
 | `PLAYER_ICON_*`, `BALL_ASPECT_RATIO_Y` | See configuration | Cached icon geometry/detail and ball shape |
 
 Lower frame rate/width reduces rendering work and usually GIF size, not the

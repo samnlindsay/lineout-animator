@@ -151,6 +151,7 @@ class CallSpec:
     trigger_walk_fraction: float = 1.0
     formation_facings: tuple[tuple[str, float], ...] = ()
     walk_in: WalkIn | None = None
+    bang: bool = False
 
 
 def _mapping(value: Any, path: str, required: set[str], optional: Set[str] = frozenset()) -> dict:
@@ -652,4 +653,4 @@ def with_bang(spec: CallSpec) -> CallSpec:
         raise ValueError("Bang specification does not match the selected formation, play and trigger")
     if set(spec.roles) != set(override.roles):
         raise ValueError("Bang requires the standard formation roles for the selected play")
-    return replace(spec, phases=override.phases, walk_in=override.walk_in, trigger_walk_fraction=1.0)
+    return replace(spec, phases=override.phases, walk_in=override.walk_in, trigger_walk_fraction=1.0, bang=True)

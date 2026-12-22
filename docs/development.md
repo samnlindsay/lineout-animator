@@ -36,7 +36,8 @@ Defensive selection is independent of attacking YAML; reactions observe its
 timeline rather than use the final call label.
 
 X is metres from touch; Y is depth along touch. `build_call_timeline()` returns
-duration, player/ball keyframes, speech, roster, ball-holder changes and events.
+duration, player/ball keyframes, speech, roster, ball-holder changes, events and
+timed banner highlights.
 `interpolate.sample()` holds endpoint values outside a keyframe range; not every
 phase boundary needs an extra keyframe.
 

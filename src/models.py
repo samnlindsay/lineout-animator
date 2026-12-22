@@ -9,6 +9,7 @@ choreography and rendering evolve independently.
 
 from dataclasses import dataclass
 from enum import Enum
+from typing import Literal
 
 
 class Team(str, Enum):
@@ -49,3 +50,12 @@ class Keyframe:
     pos: Position
     scale: float = 1.0
     ease: str = "linear"     # "linear" | "ease_in_out"
+
+
+@dataclass(frozen=True)
+class BannerHighlight:
+    section: Literal["formation", "call", "play"]
+    start: float
+    end: float
+    text_start: int = 0
+    text_end: int | None = None

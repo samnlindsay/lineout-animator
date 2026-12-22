@@ -20,6 +20,14 @@ Choose an output **file** with `--out`:
 python build.py call_specs/5man-squeeze-12-cold.yaml --out output/my-call.gif
 ```
 
+The banner highlights the formation name while the jumpers join the line,
+each call number during its dummy or staging movement and the throw, and the
+play as the ball leaves the jumper. Bang highlights `Bang` instead of the
+overridden numbers. Highlights use a white outline; formation and call use
+red, while Hot is red, Cold blue and Flyby purple. Event highlights are
+temporary, and their duration and colours can be adjusted in
+[global parameters](parameters.md#rendering-and-appearance).
+
 Choose Bang and defence independently:
 
 ```bash

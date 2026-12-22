@@ -70,7 +70,8 @@ def render_preview(timeline: dict, out_path: str | Path, banner_summary: dict[st
         )
 
     label_font = _font(config.PREVIEW_PLAYER_LABEL_FONT_SIZE, True)
-    banner = render.surface_to_image(render.build_banner_surface(width, banner_summary))
+    banners = {}
+    highlights = timeline.get("banner_highlights", ())
     pitch_color = config.PITCH_COLOR
     frames = []
     exit_after = timeline.get("end_on_ball_exit_after")
@@ -80,7 +81,10 @@ def render_preview(timeline: dict, out_path: str | Path, banner_summary: dict[st
 
     for t in times:
         image = Image.new("RGB", (width, height), "#f4f4eb")
-        image.paste(banner.convert("RGB"), (0, 0))
+        active = tuple(highlight for highlight in highlights if highlight.start <= t < highlight.end)
+        if active not in banners:
+            banners[active] = render.surface_to_image(render.build_banner_surface(width, banner_summary, active)).convert("RGB")
+        image.paste(banners[active], (0, 0))
         draw = ImageDraw.Draw(image)
         draw.rectangle((0, config.PREVIEW_HEADER_PX, width, config.PREVIEW_HEADER_PX + pitch_height), fill=pitch_color)
         for x in (config.TOUCHLINE_X, config.FIVE_M_LINE, config.FIFTEEN_M_LINE):

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import re
 from bisect import bisect_left, bisect_right
 from collections.abc import Callable
 from dataclasses import dataclass, replace
@@ -11,7 +12,74 @@ from src import config, formations, interpolate
 from src.call_spec import (
     CallSpec, ColdMaul, DummyJump, FlybyPod, GroundCatch, GroundedFeint, HotPass, LiftAndJump, Move, Throw,
 )
-from src.models import Keyframe, Player, Position, Team
+from src.models import BannerHighlight, Keyframe, Player, Position, Team
+
+
+def _banner_highlights(
+    spec: CallSpec, events: list[dict], release: float | None,
+    staging_moves: list[tuple[str, float, float]],
+) -> list[BannerHighlight]:
+    duration = config.BANNER_HIGHLIGHT_DURATION_S
+    if not math.isfinite(duration) or duration <= 0:
+        raise ValueError("Banner highlight duration must be positive and finite")
+    highlights: list[BannerHighlight] = []
+    ordered = sorted(events, key=lambda event: event["time"])
+
+    def event_time(*types: str) -> float | None:
+        return next((event["time"] for event in ordered if event["type"] in types), None)
+
+    walk_start = event_time("trigger_walk_start")
+    walk_end = event_time("trigger_arrival", "trigger_departure")
+    if walk_start is not None and walk_end is not None:
+        assembly = event_time("assembly_ready")
+        start = assembly if assembly is not None else walk_start
+        formation_length = len(spec.formation.rsplit("-", 1)[-1])
+        highlights.append(BannerHighlight("formation", start, max(walk_end, start + duration), -formation_length))
+
+    if release is not None:
+        if spec.bang:
+            highlights.append(BannerHighlight("call", release, release + duration, len(spec.call) + 3))
+        else:
+            tokens = list(re.finditer(r"\d[+-]?", spec.call))
+            dummy_starts = [
+                event for event in ordered
+                if event["type"] in {"dummy_jump_start", "grounded_feint_start"} and event["time"] <= release
+            ]
+            for index, token in enumerate(tokens[:-1]):
+                if index < len(dummy_starts):
+                    dummy = dummy_starts[index]
+                    end_type = dummy["type"].replace("_start", "_end")
+                    end = next(
+                        (event["time"] for event in ordered
+                         if event["type"] == end_type and event["role"] == dummy["role"]
+                         and event["time"] >= dummy["time"]),
+                        dummy["time"],
+                    )
+                    start = dummy["time"]
+                else:
+                    staging = next(
+                        (move for move in staging_moves if move[0] == token.group() and move[1] < release),
+                        None,
+                    )
+                    if staging is None:
+                        continue
+                    _, start, end = staging
+                highlights.append(BannerHighlight(
+                    "call", start, max(end, start + duration), token.start(), token.end(),
+                ))
+            if tokens:
+                token = tokens[-1]
+                highlights.append(BannerHighlight("call", release, release + duration, token.start(), token.end()))
+
+    if spec.play == "hot":
+        play_start = event_time("hot_pass_start")
+    elif spec.play == "flyby":
+        play_start = event_time("jump_descent_start")
+    else:
+        play_start = event_time("rip_start")
+    if play_start is not None:
+        highlights.append(BannerHighlight("play", play_start, play_start + duration))
+    return highlights
 
 
 def _hold(frames: list[Keyframe], time: float) -> None:
@@ -1021,6 +1089,7 @@ def build_call_timeline(spec: CallSpec, defence: str = "hinge") -> dict:
     holder_changes: list[tuple[float, str | None]] = [(0.0, holder)]
     speech = []
     events = []
+    staging_moves: list[tuple[str, float, float]] = []
     attacking_pods: list[_AttackingPod] = []
     last_jump: LiftAndJump | None = None
     last_ground_catch: GroundCatch | None = None
@@ -1369,6 +1438,9 @@ def build_call_timeline(spec: CallSpec, defence: str = "hinge") -> dict:
                     if not _same_position(a.pos, b.pos):
                         movement_starts[action.actor] = a.t
                         break
+                token, separator, position = action.target.partition(".")
+                if separator and position == "jumper" and action.actor in movement_starts:
+                    staging_moves.append((token, movement_starts[action.actor], actor_time))
                 if action.dummy_jump:
                     move_start = movement_starts.get(action.actor)
                     if move_start is None:
@@ -2323,6 +2395,7 @@ def build_call_timeline(spec: CallSpec, defence: str = "hinge") -> dict:
         "speech": speech,
         "roster": roster,
         "events": sorted(events, key=lambda event: event["time"]),
+        "banner_highlights": _banner_highlights(spec, events, last_release, staging_moves),
         "end_on_ball_exit_after": end_on_ball_exit_after,
         "hold_final_frame": hold_final_frame,
         "fit_players_at_end": spec.fit_players_at_end if spec.fit_players_at_end is not None else spec.play == "flyby",
