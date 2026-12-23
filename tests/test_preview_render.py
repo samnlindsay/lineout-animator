@@ -8,7 +8,8 @@ from preview import formation_label
 from src import config, interpolate, render
 from src.call_spec import load_call_spec, with_bang
 from src.models import BannerHighlight, Team
-from src.preview_render import _ball_sprite, _font, _speech_sprite, render_preview
+from src.player_names import load_player_names
+from src.preview_render import _ball_sprite, _font, _name_font, _speech_sprite, render_preview
 from src.spec_choreography import build_call_timeline
 
 
@@ -17,6 +18,37 @@ HOT_PATH = SPEC_PATH.with_name("5man-split-2-hot.yaml")
 FLYBY_PATH = SPEC_PATH.with_name("5man-split-2-flyby.yaml")
 SPLIT_3_HOT_PATH = SPEC_PATH.with_name("5man-split-3-hot.yaml")
 SPLIT_3_FLYBY_PATH = SPEC_PATH.with_name("5man-split-3-flyby.yaml")
+
+
+def test_named_render_draws_all_attacking_names(tmp_path, monkeypatch):
+    from PIL import ImageDraw
+
+    names = load_player_names(SPEC_PATH.parents[1] / "player_names.yaml")
+    timeline = build_call_timeline(load_call_spec(SPEC_PATH.with_name("7man-squeeze-1-cold.yaml")))
+    monkeypatch.setattr(config, "PREVIEW_WIDTH_PX", 480)
+    monkeypatch.setattr(config, "PREVIEW_FPS", 1)
+    drawn = []
+    original = ImageDraw.ImageDraw.text
+
+    def record_text(self, xy, text, *args, **kwargs):
+        drawn.append((text, kwargs["font"].size))
+        return original(self, xy, text, *args, **kwargs)
+
+    monkeypatch.setattr(ImageDraw.ImageDraw, "text", record_text)
+    render_preview(timeline, tmp_path / "named.gif", {"formation": "Squeeze", "call": "1", "play": "Cold"}, names)
+
+    drawn_names = {text for text, _ in drawn}
+    assert set(names.values()).issubset(drawn_names)
+    assert "2" not in drawn_names and "F" not in drawn_names
+    assert all(size == config.PREVIEW_PLAYER_NAME_FONT_SIZE
+               for text, size in drawn if text in names.values() and len(text) <= 5)
+
+
+def test_player_name_font_size_is_fixed_through_five_characters():
+    for name in ("I", "Guy", "Peaty", "WWWWW"):
+        for width in (10, 46, 100):
+            assert _name_font(name, width).size == config.PREVIEW_PLAYER_NAME_FONT_SIZE
+    assert _name_font("Josh W", 20).getlength("Josh W") <= 20
 
 
 def test_attacking_jumpers_share_blue_protrusions_and_keep_red_bodies():

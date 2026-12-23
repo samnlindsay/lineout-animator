@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import math
+from functools import lru_cache
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
 from src import config, interpolate, render
+from src.models import Team
 
 
 FONT_DIR = Path(__file__).resolve().parents[1] / "assets" / "fonts"
@@ -20,6 +22,7 @@ def formation_label(formation: str) -> str:
     return formation.replace("-", " ").title()
 
 
+@lru_cache(maxsize=64)
 def _font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont:
     filename = "PTSansNarrow-Bold.ttf" if bold else "PTSansNarrow-Regular.ttf"
     return ImageFont.truetype(str(FONT_DIR / filename), size)
@@ -45,7 +48,19 @@ def _speech_sprite(text: str, font: ImageFont.FreeTypeFont) -> Image.Image:
     return image
 
 
-def render_preview(timeline: dict, out_path: str | Path, banner_summary: dict[str, str]) -> Path:
+@lru_cache(maxsize=512)
+def _name_font(text: str, max_width: int) -> ImageFont.FreeTypeFont:
+    if len(text) <= 5:
+        return _font(config.PREVIEW_PLAYER_NAME_FONT_SIZE, True)
+    for size in range(config.PREVIEW_PLAYER_LABEL_FONT_SIZE, 1, -1):
+        font = _font(size, True)
+        if font.getlength(text) <= max_width:
+            return font
+    return _font(1, True)
+
+
+def render_preview(timeline: dict, out_path: str | Path, banner_summary: dict[str, str],
+                   names: dict[str, str] | None = None) -> Path:
     width = config.PREVIEW_WIDTH_PX
     margin = config.PREVIEW_MARGIN_PX
     pitch_x_max = config.PREVIEW_PITCH_X_MAX
@@ -108,7 +123,12 @@ def render_preview(timeline: dict, out_path: str | Path, banner_summary: dict[st
             icon_scale = radius / (config.PLAYER_ICON_BODY_RADIUS_UNITS * config.PLAYER_ICON_SVG_SCALE)
             sprite = render.surface_to_image(render.player_surface(player.team, pos.facing_deg, icon_scale))
             image.paste(sprite, (round(px - sprite.width / 2), round(py - sprite.height / 2)), sprite)
-            draw.text((px, py), player.label, font=label_font, fill="white", anchor="mm")
+            if names is not None and role in names and player.team != Team.DEFENCE:
+                name = names[role]
+                draw.text((px, py), name, font=_name_font(name, max(1, int(radius * 1.8))),
+                          fill="white", anchor="mm")
+            else:
+                draw.text((px, py), player.label, font=label_font, fill="white", anchor="mm")
 
         ball_pos, _ = interpolate.sample(timeline["ball"], t)
         bx, by = point(ball_pos.x, ball_pos.y)

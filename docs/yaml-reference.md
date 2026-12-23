@@ -218,7 +218,7 @@ configuration does not mean every call/play combination using it is supported.
 | `line_bypass` | Approach from behind the row |
 | `sidestep` | First change depth, then move to target |
 | `dummy_exit` | Curve frontwards and out of the row to an attacking-side target |
-| `line_exit` | Frontward 45-degree exit, then parallel to row; requires a compatible target at exit depth |
+| `line_exit` | Starts frontward at 45 degrees, then curves towards a line parallel to the row; requires a compatible target at exit depth. With `overlap_next`, carries velocity into the receiver approach without stopping |
 | `maul_wrap` | Wrap around the back of the maul |
 
 Unsupported geometry fails explicitly. These are supported routes with

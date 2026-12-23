@@ -50,6 +50,31 @@ Default single-call names use the source filename plus `-bang` and/or
 when keeping both Hinge and Stationary versions. Existing output files are
 overwritten on reruns.
 
+### Player names
+
+Edit [player_names.yaml](../player_names.yaml) for the game or training session,
+then use `--named` for either single or batch builds:
+
+```bash
+python build.py call_specs/5man-squeeze-12-cold.yaml --named
+# Writes output/named/5man-squeeze-12-cold.gif
+python build.py animations.yaml --batch --named --list
+python build.py animations.yaml --batch --named
+```
+
+The YAML maps attacking role IDs to names. Quote `"9"` as a YAML key;
+`hooker` is the hooker and `F` is the eighth forward. A names file must supply
+every attacking role used by the selected calls; unused roles are allowed.
+Defenders remain unlabelled. Names of up to five characters use a fixed font
+size; longer names are sized to fit the player icon. Short names may extend
+beyond smaller icons.
+
+Use `--named --names path/to/names.yaml` to select another names file. Paths are
+relative to the working directory. Named builds default to `output/named`
+instead of `output`; explicit `--out` and `--out-dir` override that location,
+so choose a separate path if you want to preserve generic GIFs. Batch `--list`
+also validates the names file and required roles.
+
 The older preview entry point renders the same timeline, but requires `--out`:
 
 ```bash
@@ -120,6 +145,7 @@ python build.py my-animations.yaml --batch --out-dir output/my-set
 `spec_dir` is resolved relative to the **metadata file**, not the shell's
 working directory. An absolute path also works. `--out-dir` is relative to the
 working directory, and defaults to `output`.
+With `--named`, the default is `output/named`.
 
 Entries inherit top-level `variants` unless they supply their own list.
 The supplied catalogue defaults to `[normal]` and uses

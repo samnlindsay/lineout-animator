@@ -6,7 +6,9 @@ from pathlib import Path
 import pytest
 
 from src import config, formations, interpolate
-from src.call_spec import CallSpec, ColdMaul, FlybyPod, GroundedFeint, Move, Phase, load_call_spec, with_bang
+from src.call_spec import (
+    CallSpec, ColdMaul, FlybyPod, GroundedFeint, LiftAndJump, Move, Phase, load_call_spec, with_bang,
+)
 from src.models import Keyframe, Position
 from src.spec_choreography import _curve_move, _move, _player_max_speed, _velocity_at, build_call_timeline
 
@@ -1007,19 +1009,14 @@ def test_split_insert_exchange_and_front_maul(path, lifted):
     assert not any(event["type"].startswith("grounded_feint") for event in timeline["events"])
 
     start = formations.call_spec_positions(spec.formation)
-    exit_corner = (start["L2"].x - config.SPEC_LINE_EXIT_DEPTH_M,
-                   config.ATTACK_LINE_Y - config.SPEC_LINE_EXIT_DEPTH_M)
-    diagonal_end = next(frame.t for frame in players["L2"]
-                        if frame.t > arrival and math.dist(frame.pos.as_tuple(), exit_corner) < 1e-12)
-    diagonal_time = diagonal_end - arrival
-    for fraction in (0.25, 0.5, 1.0):
-        pos, _ = interpolate.sample(players["L2"], arrival + fraction * diagonal_time)
-        progress = (1 - math.cos(math.pi * fraction)) / 2
-        assert pos.x == pytest.approx(start["L2"].x - progress * config.SPEC_LINE_EXIT_DEPTH_M)
-        assert pos.y == pytest.approx(config.ATTACK_LINE_Y - progress * config.SPEC_LINE_EXIT_DEPTH_M)
-    halfway, _ = interpolate.sample(players["L2"], arrival + diagonal_time + 0.5)
-    assert halfway.y == pytest.approx(config.ATTACK_LINE_Y - config.SPEC_LINE_EXIT_DEPTH_M)
-    assert halfway.x < start["L2"].x - config.SPEC_LINE_EXIT_DEPTH_M
+    departure, _ = interpolate.sample(players["L2"], arrival + 0.1)
+    dx, dy = start["L2"].x - departure.x, start["L2"].y - departure.y
+    assert dx > 0 and dy > 0
+    assert dx == pytest.approx(dy, abs=0.001)
+    before_release, _ = interpolate.sample(players["L2"], release - 0.1)
+    assert before_release.x < departure.x
+    assert before_release.y < departure.y
+    assert before_release.y >= config.ATTACK_LINE_Y - config.SPEC_LINE_EXIT_DEPTH_M
 
     insert_start = next(
         a.t for a, b in zip(players["R"], players["R"][1:])
@@ -1078,6 +1075,26 @@ def test_split_insert_exchange_and_front_maul(path, lifted):
     assert during.x < receiver_start.x
     assert during.y > receiver_start.y
     assert math.dist(during.as_tuple(), destination.as_tuple()) < math.dist(receiver_start.as_tuple(), destination.as_tuple())
+
+
+@pytest.mark.parametrize("path", [SPLIT_20_PATH, SPLIT_21_PATH])
+def test_split_insert_receiver_runs_continuously_from_exit_to_maul(path):
+    spec = load_call_spec(path)
+    timeline = build_call_timeline(spec)
+    events = {event["type"]: event["time"] for event in timeline["events"]}
+    frames = timeline["players"]["L2"]
+    start = events["trigger_arrival"] + 0.6
+    target = formations.call_spec_receiver_position(formations.call_spec_target("1.jumper", spec.formation))
+    arrival = next(frame.t for frame in frames
+                   if frame.t > start and math.dist(frame.pos.as_tuple(), target.as_tuple()) < 1e-8)
+    end = arrival - 0.3
+    step = 0.01
+    speeds = [
+        math.hypot(*_velocity_at(frames, start + index * step))
+        for index in range(math.floor((end - start) / step) + 1)
+    ]
+    assert min(speeds) > 0.2
+    _assert_motion_limits(timeline)
 
 
 def test_seven_man_squeeze_front_cold_call():
@@ -1657,6 +1674,42 @@ def test_seven_man_squeeze_rejects_unimplemented_play():
     spec = replace(load_call_spec(SEVEN_SQUEEZE_PATH), play="hot")
     with pytest.raises(ValueError, match="Only cold and flyby plays"):
         build_call_timeline(spec)
+
+
+def test_squeeze_2_plus_flyby_l2_joins_maul_before_the_pass():
+    spec = load_call_spec(SQUEEZE_2_PLUS_FLYBY_PATH)
+    timeline = build_call_timeline(spec)
+    passed = next(event["time"] for event in timeline["events"] if event["type"] == "flyby_pass")
+    target = formations.call_spec_target("2+.maul_right", spec.formation)
+    position, _ = interpolate.sample(timeline["players"]["L2"], passed)
+    assert position.as_tuple() == pytest.approx(target.as_tuple(), abs=1e-6)
+
+
+@pytest.mark.parametrize(("path", "bang"), [
+    *((path, False) for path in SPEC_PATHS if load_call_spec(path).play == "flyby"),
+    (FLYBY_PATH, True), (SQUEEZE_2_PLUS_FLYBY_PATH, True), (SEVEN_SQUEEZE_2_PLUS_FLYBY_PATH, True),
+], ids=lambda value: value.stem if isinstance(value, Path) else "bang" if value else "normal")
+def test_flyby_non_runners_join_the_decoy_maul(path, bang):
+    spec = load_call_spec(path)
+    if bang:
+        spec = with_bang(spec)
+    timeline = build_call_timeline(spec)
+    flyby = next(action for phase in spec.phases for action in phase.actions if isinstance(action, FlybyPod))
+    jump = next(action for phase in reversed(spec.phases) for action in phase.actions
+                if isinstance(action, LiftAndJump))
+    runners = {role for role in (flyby.lead, flyby.link, flyby.cleaner, flyby.pull) if role}
+    if flyby.pull is None:
+        runners.add(flyby.receiver)
+    end = timeline["duration"]
+    jumper = interpolate.sample(timeline["players"][jump.jumper], end)[0]
+    maul = formations.call_spec_maul_positions(jumper, ["left", "right"])
+    positions = [
+        jumper, *(interpolate.sample(timeline["players"][role], end)[0] for role in jump.lifters),
+        *maul.values(), formations.call_spec_maul_rear_position(maul["R"]),
+    ]
+    for role in set(spec.roles) - runners:
+        position = interpolate.sample(timeline["players"][role], end)[0]
+        assert min(math.dist(position.as_tuple(), target.as_tuple()) for target in positions) < 0.1, role
 
 
 def test_seven_man_squeeze_2_plus_flyby():

@@ -197,3 +197,61 @@ def test_batch_cli_renders_separate_normal_and_bang_gifs(tmp_path, monkeypatch, 
         with Image.open(path) as gif:
             assert gif.format == "GIF"
             assert gif.n_frames > 1
+
+
+def test_named_batch_validates_all_roles_before_rendering(tmp_path, monkeypatch, capsys):
+    path = metadata(tmp_path, calls=[
+        {"formation": "5-man-squeeze", "call": "1", "plays": ["hot"]},
+        {"formation": "7-man-squeeze", "call": "1", "plays": ["cold"]},
+    ])
+    names = tmp_path / "names.yaml"
+    names.write_text('hooker: A\nL1: B\nL2: C\nJ1: D\nJ2: E\nJ3: F\n"9": G\n', encoding="utf-8")
+    monkeypatch.setattr(sys, "argv", ["build.py", str(path), "--batch", "--named", "--names", str(names)])
+    monkeypatch.setattr(build, "build", lambda *args: pytest.fail("incomplete batch must not render"))
+
+    with pytest.raises(SystemExit) as exc:
+        build.main()
+    assert exc.value.code == 1
+    assert "F, R" in capsys.readouterr().err
+
+
+def test_named_batch_list_defaults_to_separate_directory(tmp_path, monkeypatch, capsys):
+    path = metadata(tmp_path, variants=["normal"], calls=[
+        {"formation": "7-man-squeeze", "call": "1", "plays": ["cold"]},
+    ])
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, "argv", [
+        "build.py", str(path), "--batch", "--named", "--names", str(ROOT / "player_names.yaml"), "--list",
+    ])
+
+    build.main()
+
+    assert "output/named/7man-squeeze-1-cold-hinge.gif" in capsys.readouterr().out
+    assert not (tmp_path / "output").exists()
+
+
+def test_named_batch_renders_with_selected_names_file(tmp_path, monkeypatch):
+    path = metadata(tmp_path, variants=["normal"], calls=[
+        {"formation": "7-man-squeeze", "call": "1", "plays": ["cold"]},
+    ])
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(config, "PREVIEW_FPS", 2)
+    monkeypatch.setattr(config, "PREVIEW_WIDTH_PX", 480)
+    monkeypatch.setattr(sys, "argv", [
+        "build.py", str(path), "--batch", "--named", "--names", str(ROOT / "player_names.yaml"),
+    ])
+    actual_render = build.render_preview
+    labels = []
+
+    def capture_names(timeline, output, banner, names):
+        labels.append(names)
+        return actual_render(timeline, output, banner, names)
+
+    monkeypatch.setattr(build, "render_preview", capture_names)
+    build.main()
+
+    assert labels[0]["F"] == "Josh W"
+    assert labels[0]["9"] == "Will L"
+    with Image.open(tmp_path / "output" / "named" / "7man-squeeze-1-cold-hinge.gif") as gif:
+        assert gif.format == "GIF"
+        assert gif.n_frames > 1

@@ -24,6 +24,9 @@ For Bang with a different defensive setup:
 python build.py call_specs/5man-squeeze-12-cold.yaml --bang --defence spread
 ```
 
+Edit [player_names.yaml](player_names.yaml) and add `--named` to label
+attacking players by name. Named GIFs default to `output/named/`.
+
 To check, then generate **all supplied calls**, plus representative Bang
 overrides, with Hinge:
 

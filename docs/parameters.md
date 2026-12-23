@@ -202,6 +202,7 @@ legacy constants, **not active tuning controls** for the current timeline.
 | `PREVIEW_PLAYER_RADIUS_M`, `PREVIEW_BALL_RADIUS_M` | 0.4, 0.21 | Drawn sizes, not physical clearance |
 | `PREVIEW_LINE_DASH_M`, `PREVIEW_LINE_GAP_M` | 1.25, 1.25 | Reference-line dash/gap lengths |
 | `PREVIEW_PLAYER_LABEL_FONT_SIZE` | 32 | Player labels |
+| `PREVIEW_PLAYER_NAME_FONT_SIZE` | 22 | Fixed font size for player names up to five characters |
 | `PREVIEW_END_HOLD_S` | 1 | Default ending hold; Hot omits it |
 | `PITCH_COLOR` | `#4f9a3a` | Grass colour |
 | `TEAM_COLORS` | Red jumpers, blue lifters, black defence | Player group colours |

@@ -19,7 +19,7 @@ sequence:
       - {action: throw, from: hooker, to: J2, arrive_at: jump_peak, after_staging: true}
 
   - parallel:
-      - {action: cold_maul, carrier: J2, receiver: R, support_start: throw_release, support: []}
+      - {action: cold_maul, carrier: J2, receiver: R, support_start: throw_release, support: [L2]}
 
   - parallel:
       - {action: flyby_pod, receiver: R, lead: L1, link: hooker}

@@ -7,6 +7,7 @@ from PIL import Image
 import build
 import preview
 from src import config
+from src.player_names import load_player_names
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -110,3 +111,58 @@ def test_preview_cli_accepts_spread(tmp_path, monkeypatch):
     with Image.open(output) as gif:
         assert gif.format == "GIF"
         assert gif.n_frames > 1
+
+
+@pytest.mark.parametrize(("content", "message"), [
+    ("- not a mapping", "must be a mapping"),
+    ("9: Will", "unknown role"),
+    ("wrong: Name", "unknown role"),
+    ("hooker: ''", "non-empty single-line"),
+    ("hooker: 23", "non-empty single-line"),
+    ('hooker: "Two\\nLines"', "non-empty single-line"),
+])
+def test_invalid_player_names(tmp_path, content, message):
+    names = tmp_path / "names.yaml"
+    names.write_text(content, encoding="utf-8")
+    with pytest.raises(ValueError, match=message):
+        load_player_names(names)
+
+
+def test_named_cli_renders_names_without_overwriting_generic(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(config, "PREVIEW_FPS", 2)
+    monkeypatch.setattr(config, "PREVIEW_WIDTH_PX", 500)
+    generic = tmp_path / "output" / f"{SPEC.stem}.gif"
+    generic.parent.mkdir()
+    generic.write_bytes(b"existing")
+    monkeypatch.setattr(sys, "argv", [
+        "build.py", str(SPEC), "--named", "--names", str(ROOT / "player_names.yaml"),
+    ])
+
+    build.main()
+
+    assert generic.read_bytes() == b"existing"
+    with Image.open(tmp_path / "output" / "named" / f"{SPEC.stem}.gif") as gif:
+        assert gif.format == "GIF"
+        assert gif.n_frames > 1
+
+
+def test_named_cli_reports_missing_role_before_rendering(tmp_path, monkeypatch, capsys):
+    names = tmp_path / "names.yaml"
+    names.write_text("hooker: Totty\n", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, "argv", ["build.py", str(SPEC), "--named", "--names", str(names)])
+
+    with pytest.raises(SystemExit) as exc:
+        build.main()
+
+    assert exc.value.code == 1
+    assert "Missing player names for roles" in capsys.readouterr().err
+    assert not (tmp_path / "output").exists()
+
+
+def test_names_option_requires_named(monkeypatch):
+    monkeypatch.setattr(sys, "argv", ["build.py", str(SPEC), "--names", "names.yaml"])
+    with pytest.raises(SystemExit) as exc:
+        build.main()
+    assert exc.value.code == 2

@@ -636,12 +636,10 @@ def _receiver_approach(
         raise ValueError("Receiver is not available when support starts")
     start_time = max(start_time, frames[-1].t)
     route = formations.call_spec_maul_receiver_route(frames[-1].pos, target)
-    if initial_velocity is not None:
-        start_time = _brake(frames, start_time, initial_velocity)
-        route = formations.call_spec_maul_receiver_route(frames[-1].pos, target)
     arrival = _curve_move(
         frames, start_time, route, speed=speed, turn_while_moving=True,
         acceleration=config.PLAYER_ACCELERATION_MPS2, motion_profile=True,
+        initial_velocity=initial_velocity,
     )
     if not continuing and arrival > landing + 1e-9:
         raise ValueError("Receiver cannot reach the jumper before landing at the configured speeds")
@@ -1385,12 +1383,13 @@ def build_call_timeline(spec: CallSpec, defence: str = "hinge") -> dict:
                 if action.via == "line_exit":
                     if action.after_movement:
                         raise ValueError("A line exit cannot depend on another move")
-                    for waypoint in route:
-                        actor_time = _move(
-                            frames, actor_time, waypoint, speed=move_speed,
-                            turn_while_moving=turn_while_moving,
-                            acceleration=acceleration,
-                        )
+                    actor_time = _curve_move(
+                        frames, actor_time, route, speed=move_speed,
+                        turn_while_moving=turn_while_moving,
+                        smooth_turn=action.smooth_turn or turn_while_moving,
+                        acceleration=acceleration, motion_profile=True,
+                        coast_at_end=action.overlap_next,
+                    )
                 elif action.after_movement:
                     obstacles = tuple(players[role] for role in action.avoid)
                     obstacles += tuple(

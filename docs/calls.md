@@ -18,7 +18,9 @@ The batch renders Bang only for the shorthand calls and once per play for
 | 20 | [Cold](../call_specs/5man-split-20-cold.yaml) | J1/J3 stage a pod without a dummy; J2 takes a front ground catch |
 | 21 | [Cold](../call_specs/5man-split-21-cold.yaml) | Same staging idea, with L1/R lifting J2 at the front |
 
-Split 20/21 move L2 out as receiver and insert R behind J2. Support and hooker
+Split 20/21 move L2 out as receiver and insert R behind J2. L2 curves out
+of the row and continues towards the front maul without stopping at an exit
+waypoint or braking to rest when the ball is released. Support and hooker
 start on release; J3 uses the wrap lane to pass J1 without crossing the
 receiver. There is no additional grounded feint before mauling.
 
