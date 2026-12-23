@@ -238,9 +238,10 @@ def call_spec_target(name: str, formation: str) -> Position:
     x = call_spec_jump_x(token, formation)
     if part == "receiver":
         return Position(x, config.ATTACK_LINE_Y - config.SPEC_HOT_RECEIVER_DEPTH_M, 90.0)
-    if part in {"maul_left", "maul_right"}:
-        side = -1 if part == "maul_left" else 1
-        return Position(x + side * config.SPEC_MAUL_SUPPORT_SPACING_M,
+    if part in {"maul_left", "maul_right", "maul_outer_left", "maul_outer_right"}:
+        side = -1 if part.endswith("left") else 1
+        spacing = config.SPEC_MAUL_SUPPORT_SPACING_M * (2 if "outer" in part else 1)
+        return Position(x + side * spacing,
                         config.ATTACK_LINE_Y - config.MAUL_RECEIVER_DISTANCE_M, 90.0)
     offsets = {
         "front_lifter": -config.SPEC_POD_PRE_JUMP_HALF_SPACING,
@@ -330,9 +331,9 @@ def call_spec_route(
                      target.y - math.sin(facing) * config.WIDE_ATTACK_SIDE_ROUTE_DISTANCE_M),
             target,
         ]
-    if via == "maul_wrap":
+    if via in {"maul_wrap", "maul_wrap_wide"}:
         direction = 1 if target.x >= start.x else -1
-        depth = config.MAUL_WRAP_DEPTH_M
+        depth = config.MAUL_WRAP_DEPTH_M * (2 if via == "maul_wrap_wide" else 1)
         infield = config.MAUL_WRAP_INFIELD_M
         if not all(math.isfinite(value) and value > 0 for value in (depth, infield)):
             raise ValueError("Maul wrap depth and infield distance must be positive")

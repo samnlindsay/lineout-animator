@@ -122,7 +122,9 @@ def plan_batch(path: str | Path, output_dir: str | Path = "output") -> tuple[Ren
             for variant in call_variants:
                 bang = variant == "bang"
                 for defence in defences:
-                    suffix = ("-bang" if bang else "") + f"-{defence}"
+                    suffix = ("-bang" if bang else "") + (
+                        f"-{defence}" if defence != "hinge" else ""
+                    )
                     filename = f"{spec_path.stem}{suffix}.gif"
                     if filename.casefold() in filenames:
                         raise ValueError(f"Batch output filenames collide: {filename}")

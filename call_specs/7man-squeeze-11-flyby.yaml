@@ -28,12 +28,12 @@ sequence:
       - action: cold_maul
         carrier: J2
         receiver: R
-        support: [J1, L2]
+        support: [J1, L2, "9"]
         support_start: throw_release
         support_turn_while_moving: true
         support_speed: 2.3
-        support_routes: {J1: direct, L2: attack_side}
-        support_targets: {L2: "1.maul_right"}
+        support_routes: {J1: direct, L2: attack_side, "9": direct}
+        support_targets: {J1: "1.maul_left", L2: "1.maul_right", "9": "1.maul_outer_left"}
 
   - parallel:
       - {action: flyby_pod, receiver: R, lead: hooker, link: F, finish: "11-14m", link_approach: retreat}

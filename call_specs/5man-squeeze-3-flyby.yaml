@@ -15,13 +15,14 @@ sequence:
       - {action: move, actor: J3, to: "3.jumper", after_movement: J2, start_delay: 1.2, speed: 2.4, backwards: true, turn_while_moving: true}
       - {action: move, actor: J1, to: "3.front_lifter", after_movement: J2, start_delay: 1.2, turn_while_moving: true}
       - {action: move, actor: L2, to: "3.back_lifter", after_movement: J2, start_delay: 1.2, backwards: true, turn_while_moving: true}
+      - {action: move, actor: L1, to: "3.maul_left", via: maul_wrap_wide, after_movement: J2, avoid: [J1, J3, L2], turn_while_moving: true}
 
   - parallel:
       - {action: lift_and_jump, jumper: J3, lifters: [J1, L2], target: "3"}
-      - {action: throw, from: hooker, to: J3, arrive_at: jump_peak, after_players: [J2]}
+      - {action: throw, from: hooker, to: J3, arrive_at: jump_peak, after_players: [J2, L1]}
 
   - parallel:
-      - {action: cold_maul, carrier: J3, receiver: R, support_start: throw_release, support: []}
+      - {action: cold_maul, carrier: J3, receiver: R, support_start: throw_release, support: [L1], support_targets: {L1: "3.maul_left"}, support_routes: {L1: direct}, support_turn_while_moving: true}
 
   - parallel:
       - {action: flyby_pod, receiver: R, lead: J2, link: hooker, finish: "15m-tight", lead_start: throw_release}

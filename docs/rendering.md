@@ -176,11 +176,12 @@ Equivalent aliases with the same identifiers are rendered once, using the
 alphabetically first filename. Different specifications sharing an identifier
 are an ambiguity error. Duplicate selections/options are errors too.
 
-Batch filenames always include the defence, including Hinge:
+Hinge is the default defence, so batch filenames omit its suffix. Other defences
+are included in the filename:
 
 ```text
-5man-squeeze-12-cold-hinge.gif
-5man-squeeze-12-cold-bang-hinge.gif
+5man-squeeze-12-cold.gif
+5man-squeeze-12-cold-bang.gif
 5man-squeeze-12-cold-spread.gif
 5man-squeeze-12-cold-bang-stationary.gif
 ```

@@ -14,6 +14,6 @@ sequence:
       - {action: lift_and_jump, jumper: J2, lifters: [J1, J3], target: "2"}
       - {action: throw, from: hooker, to: J2, arrive_at: jump_peak, on_trigger_arrival: true}
   - parallel:
-      - {action: cold_maul, carrier: J2, receiver: R, support_start: throw_release, support: []}
+      - {action: cold_maul, carrier: J2, receiver: R, support_start: throw_release, support: [L2], support_routes: {L2: direct}, support_turn_while_moving: true}
   - parallel:
       - {action: flyby_pod, receiver: R, lead: L1, link: hooker, finish: jump-relative}

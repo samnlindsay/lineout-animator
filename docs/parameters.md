@@ -125,9 +125,9 @@ and slot-facing maps are not automatically supported attacking formations.
 | `SPEC_CLEARANCE_SAMPLE_S`, `SPEC_STAGGER_STEP_S` | 0.01, 0.02 | Clearance sampling and stagger increments |
 | `SPEC_CURVE_SAMPLES` | 48 | Geometry sampling for curves; not GIF frame rate |
 | `ATTACK_SIDE_ROUTE_DISTANCE_M`, `WIDE_ATTACK_SIDE_ROUTE_DISTANCE_M` | 0.85, 1.5 | Attacking-side route geometry |
-| `MAUL_WRAP_DEPTH_M`, `MAUL_WRAP_INFIELD_M` | 1.5, 2 | Wrap lane depth/control distance |
+| `MAUL_WRAP_DEPTH_M`, `MAUL_WRAP_INFIELD_M` | 1.5, 2 | Wrap lane depth/control distance; `maul_wrap_wide` uses twice the depth |
 | `MAUL_RECEIVER_DISTANCE_M` | 0.8 | Receiver behind carrier |
-| `SPEC_MAUL_SUPPORT_SPACING_M`, `SPEC_MAUL_REAR_DISTANCE_M` | 0.8, 0.8 | Back-wall spacing and rear depth |
+| `SPEC_MAUL_SUPPORT_SPACING_M`, `SPEC_MAUL_REAR_DISTANCE_M` | 0.8, 0.8 | Back-wall spacing and rear depth; outer back-wall targets use two support spacings from the jumper |
 | `SPEC_HOOKER_MAUL_SPEED_MPS` | 4 | Hooker's requested maul approach speed |
 | `SPEC_MAUL_LATE_SUPPORT_SPEED_MPS` | 4.5 | Late supporters' requested speed, clamped by role |
 | `SPEC_MAUL_RECEIVER_LINE_SPEED_MPS` | 2 | Pre-throw receiver speed ceiling along the row |

@@ -135,6 +135,8 @@ Support speeds are positive and at most `PLAYER_MAX_SPEED_MPS`; a non-hooker
 rear uses that same validation limit. Explicit supporters exclude carrier,
 receiver and rear. With explicit support, target/speed maps must name those
 supporters.
+In Flyby, the throwing hooker may be named explicitly in `support` when not
+part of the running pod; this does not transfer the ball to him.
 
 `ball_passes` starts each support approach as the throw passes its X position.
 `movement` begins coordinated back-wall staging during the preceding move
@@ -161,6 +163,12 @@ support routes. Motion continues until the preview ends, without a final hold.
 | `pull` | Optional separate pull runner; otherwise the ripper follows |
 
 Usually a `cold_maul` first supplies the ripper, who passes to the lead.
+Every attacker outside the running pod must join the decoy maul: the lifting
+pod already forms its core, and the remaining players need explicit `support`
+assignments and, where needed, preparation moves. The ripper follows the pod
+unless `pull` names a separate runner, in which case the ripper rejoins the
+maul. Use distinct `support_targets`, including the outer back-wall positions
+for additional players, rather than placing a third supporter on the receiver.
 An inside link starts from the throw; an outside link coordinates its approach
 with the lead. With a separate pull, the ripper returns to the maul. Finish
 positions and formation-specific lanes are controlled by
@@ -195,6 +203,7 @@ default. Named targets preserve geometry when global spacing changes.
 | `TOKEN.trailing_lifter` | Behind the staged back lifter |
 | `TOKEN.receiver` | Behind the jumper, at Hot receiver depth |
 | `TOKEN.maul_left`, `TOKEN.maul_right` | Back-wall maul support positions |
+| `TOKEN.maul_outer_left`, `TOKEN.maul_outer_right` | One further support spacing outside the left/right back wall, keeping the Flyby lane behind the maul clear |
 | `five_m_bailout`, `five_m_bailout_back` | At 5 m / immediately infield of it |
 | `front_bailout` | Formation's front jumper position |
 | `hot_receiver` | Formation's automatic scrum-half position |
@@ -220,6 +229,7 @@ configuration does not mean every call/play combination using it is supported.
 | `dummy_exit` | Curve frontwards and out of the row to an attacking-side target |
 | `line_exit` | Starts frontward at 45 degrees, then curves towards a line parallel to the row; requires a compatible target at exit depth. With `overlap_next`, carries velocity into the receiver approach without stopping |
 | `maul_wrap` | Wrap around the back of the maul |
+| `maul_wrap_wide` | Twice the usual wrap depth to clear an adjacent outer maul supporter |
 
 Unsupported geometry fails explicitly. These are supported routes with
 tailored clearance checks, not a general collision-avoidance language.

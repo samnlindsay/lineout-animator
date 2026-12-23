@@ -12,15 +12,25 @@ sequence:
       - {action: move, actor: J1, to: "2+.front_lifter", backwards: true, turn_while_moving: true}
       - {action: move, actor: J2, to: "2+.jumper", turn_while_moving: true}
       - {action: move, actor: J3, to: "2+.back_lifter", after_movement: J2, turn_while_moving: true}
-      - {action: move, actor: L2, to: "2.back_lifter", speed: 2.0, turn_while_moving: true, overlap_next: true}
-      - {action: move, actor: F, to: "2.trailing_lifter", after_movement: L2, speed: 1.3, turn_while_moving: true, overlap_next: true}
+      - {action: move, actor: R, to: "1.receiver", via: arrival, after_movement: J2, turn_while_moving: true}
+      - {action: move, actor: L2, to: "2+.maul_left", via: maul_wrap_wide, after_movement: R, turn_while_moving: true}
+      - {action: move, actor: F, to: "2+.maul_right", via: attack_side_wide, after_movement: L2, turn_while_moving: true}
+      - {action: move, actor: "9", to: "2+.maul_outer_right", via: maul_wrap_wide, after_movement: J2, avoid: [J1, J3, L2, F, R], turn_while_moving: true}
 
   - parallel:
       - {action: lift_and_jump, jumper: J2, lifters: [J1, J3], target: "2+"}
-      - {action: throw, from: hooker, to: J2, arrive_at: jump_peak}
+      - {action: throw, from: hooker, to: J2, arrive_at: jump_peak, after_staging: true}
 
   - parallel:
-      - {action: cold_maul, carrier: J2, receiver: R, support_start: throw_release, support: []}
+      - action: cold_maul
+        carrier: J2
+        receiver: R
+        support_start: throw_release
+        support: [L2, F, "9"]
+        support_order: listed
+        support_turn_while_moving: true
+        support_targets: {L2: "2+.maul_left", F: "2+.maul_right", "9": "2+.maul_outer_right"}
+        support_routes: {L2: direct, F: direct, "9": direct}
 
   - parallel:
       - {action: flyby_pod, receiver: R, lead: L1, link: hooker}

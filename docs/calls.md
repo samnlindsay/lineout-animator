@@ -9,6 +9,11 @@ All support **Normal and Bang**; defensive setups are selected
 The batch renders Bang only for the shorthand calls and once per play for
 7-man Squeeze, avoiding repeated formation-specific overrides.
 
+In every Flyby, attackers outside the carrying/support pod join the decoy
+maul. This includes L2 in normal and Bang Squeeze Flyby, the unused L1 in
+Split/Squeeze 3, and additional seven-man forwards and scrum-half. Their
+back-wall positions and approach lanes keep the running pod unobstructed.
+
 ## 5-man Split
 
 | Call | Available specifications | Pattern |

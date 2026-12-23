@@ -2123,8 +2123,9 @@ def build_call_timeline(spec: CallSpec, defence: str = "hinge") -> dict:
             )
             available_support = [
                 role for role in spec.roles
-                if role not in {"hooker", action.carrier, action.receiver, action.rear, *binders,
+                if role not in {action.carrier, action.receiver, action.rear, *binders,
                                 *(role for role, _ in action.late_support)}
+                and (role != "hooker" or spec.play == "flyby" and role in (action.support or ()))
             ]
             support = list(action.support) if action.support is not None else available_support
             if set(support) - set(available_support):

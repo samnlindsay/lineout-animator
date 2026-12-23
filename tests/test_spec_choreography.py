@@ -1196,7 +1196,10 @@ def test_five_man_squeeze_flyby_roles(path, jumper, lifters, bailout, ripper, le
     if path == SQUEEZE_2_PLUS_FLYBY_PATH:
         before, _ = interpolate.sample(timeline["players"]["L2"], release)
         final, _ = interpolate.sample(timeline["players"]["L2"], timeline["duration"])
-        assert final.as_tuple() == pytest.approx(before.as_tuple())
+        assert final.as_tuple() == pytest.approx(
+            formations.call_spec_target("2+.maul_right", spec.formation).as_tuple()
+        )
+        assert math.dist(before.as_tuple(), final.as_tuple()) > config.SPEC_MIN_SEPARATION_M
     else:
         final, _ = interpolate.sample(timeline["players"]["R"], timeline["duration"])
         assert final.as_tuple() == pytest.approx(formations.call_spec_target("2.maul_right", spec.formation).as_tuple())
@@ -1676,12 +1679,16 @@ def test_seven_man_squeeze_rejects_unimplemented_play():
         build_call_timeline(spec)
 
 
-def test_squeeze_2_plus_flyby_l2_joins_maul_before_the_pass():
+@pytest.mark.parametrize("bang", [False, True], ids=["normal", "bang"])
+def test_squeeze_2_plus_flyby_l2_joins_maul_before_the_carry(bang):
     spec = load_call_spec(SQUEEZE_2_PLUS_FLYBY_PATH)
+    if bang:
+        spec = with_bang(spec)
     timeline = build_call_timeline(spec)
-    passed = next(event["time"] for event in timeline["events"] if event["type"] == "flyby_pass")
-    target = formations.call_spec_target("2+.maul_right", spec.formation)
-    position, _ = interpolate.sample(timeline["players"]["L2"], passed)
+    caught = next(event["time"] for event in timeline["events"] if event["type"] == "flyby_catch")
+    jump = next(action for phase in spec.phases for action in phase.actions if isinstance(action, LiftAndJump))
+    target = formations.call_spec_target(f"{jump.target}.maul_right", spec.formation)
+    position, _ = interpolate.sample(timeline["players"]["L2"], caught)
     assert position.as_tuple() == pytest.approx(target.as_tuple(), abs=1e-6)
 
 
@@ -1706,6 +1713,7 @@ def test_flyby_non_runners_join_the_decoy_maul(path, bang):
     positions = [
         jumper, *(interpolate.sample(timeline["players"][role], end)[0] for role in jump.lifters),
         *maul.values(), formations.call_spec_maul_rear_position(maul["R"]),
+        *formations.call_spec_maul_positions(jumper, ["outer_left", "middle", "outer_right"]).values(),
     ]
     for role in set(spec.roles) - runners:
         position = interpolate.sample(timeline["players"][role], end)[0]
@@ -1732,13 +1740,15 @@ def test_seven_man_squeeze_2_plus_flyby():
             assert scale == pytest.approx(config.JUMP_SCALE)
     nine_at_release, _ = interpolate.sample(timeline["players"]["9"], release)
     nine_at_peak, _ = interpolate.sample(timeline["players"]["9"], peak)
-    assert nine_at_release.x == pytest.approx(config.FIVE_M_LINE + config.LINE_BOOKEND_INSET)
+    assert nine_at_release.as_tuple() == pytest.approx(
+        formations.call_spec_target("2+.maul_outer_right", spec.formation).as_tuple()
+    )
     assert nine_at_peak.as_tuple() == pytest.approx(nine_at_release.as_tuple())
-    for role in ("L2", "F"):
+    for role, target in (("L2", "2+.maul_left"), ("F", "2+.maul_right")):
         before, _ = interpolate.sample(timeline["players"][role], peak - 0.1)
         at_peak, _ = interpolate.sample(timeline["players"][role], peak)
-        assert at_peak.x < before.x
-        assert at_peak.y == pytest.approx(config.ATTACK_LINE_Y)
+        assert at_peak.as_tuple() == pytest.approx(formations.call_spec_target(target, spec.formation).as_tuple())
+        assert before.as_tuple() == pytest.approx(at_peak.as_tuple())
     lead, _ = interpolate.sample(timeline["players"]["L1"], caught)
     ball, _ = interpolate.sample(timeline["ball"], caught)
     assert ball.as_tuple() == pytest.approx(lead.as_tuple())
@@ -1818,10 +1828,10 @@ def test_seven_man_squeeze_11_flyby():
     ]
     assert all(after.x >= before.x - 1e-8 and after.y >= before.y - 1e-8
                for before, after in zip(running, running[1:]))
-    nine, _ = interpolate.sample(timeline["players"]["9"], peak)
-    assert nine.x == pytest.approx(config.FIVE_M_LINE + config.LINE_BOOKEND_INSET)
     nine_end, _ = interpolate.sample(timeline["players"]["9"], pod_end)
-    assert nine_end.as_tuple() == pytest.approx(nine.as_tuple())
+    assert nine_end.as_tuple() == pytest.approx(
+        formations.call_spec_target("1.maul_outer_left", spec.formation).as_tuple()
+    )
     lead, _ = interpolate.sample(timeline["players"]["hooker"], caught)
     hooker_at_release, _ = interpolate.sample(timeline["players"]["hooker"], release)
     hooker_after_release, _ = interpolate.sample(timeline["players"]["hooker"], release + 0.2)

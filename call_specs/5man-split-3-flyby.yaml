@@ -20,7 +20,7 @@ sequence:
       - {action: throw, from: hooker, to: J3, arrive_at: jump_peak}
 
   - parallel:
-      - {action: cold_maul, carrier: J3, receiver: R, receiver_start_with: J2, support_start: throw_release, support: []}
+      - {action: cold_maul, carrier: J3, receiver: R, receiver_start_with: J2, support_start: throw_release, support: [L1], support_targets: {L1: "3.maul_left"}, support_routes: {L1: attack_side}, support_turn_while_moving: true}
 
   - parallel:
       - {action: flyby_pod, receiver: R, lead: J1, link: hooker, finish: "15m-tight"}

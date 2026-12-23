@@ -39,7 +39,7 @@ def test_batch_combines_plays_variants_and_independent_defences(tmp_path):
         for defence in ("hinge", "spread", "stationary")
     }
     assert len(jobs) == len({job.output_path for job in jobs}) == 12
-    assert jobs[0].output_path == tmp_path / "gifs" / "5man-squeeze-12-cold-hinge.gif"
+    assert jobs[0].output_path == tmp_path / "gifs" / "5man-squeeze-12-cold.gif"
     assert jobs[-1].output_path.name == "5man-squeeze-12-hot-bang-stationary.gif"
     assert not (tmp_path / "gifs").exists()
 
@@ -191,7 +191,7 @@ def test_batch_cli_renders_separate_normal_and_bang_gifs(tmp_path, monkeypatch, 
 
     assert "Built 2 animations" in capsys.readouterr().out
     assert {path.name for path in output.iterdir()} == {
-        "5man-squeeze-1-hot-hinge.gif", "5man-squeeze-1-hot-bang-hinge.gif",
+        "5man-squeeze-1-hot.gif", "5man-squeeze-1-hot-bang.gif",
     }
     for path in output.iterdir():
         with Image.open(path) as gif:
@@ -226,7 +226,7 @@ def test_named_batch_list_defaults_to_separate_directory(tmp_path, monkeypatch, 
 
     build.main()
 
-    assert "output/named/7man-squeeze-1-cold-hinge.gif" in capsys.readouterr().out
+    assert "output/named/7man-squeeze-1-cold.gif" in capsys.readouterr().out
     assert not (tmp_path / "output").exists()
 
 
@@ -252,6 +252,6 @@ def test_named_batch_renders_with_selected_names_file(tmp_path, monkeypatch):
 
     assert labels[0]["F"] == "Josh W"
     assert labels[0]["9"] == "Will L"
-    with Image.open(tmp_path / "output" / "named" / "7man-squeeze-1-cold-hinge.gif") as gif:
+    with Image.open(tmp_path / "output" / "named" / "7man-squeeze-1-cold.gif") as gif:
         assert gif.format == "GIF"
         assert gif.n_frames > 1
